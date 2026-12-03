@@ -1,7 +1,7 @@
 // Carnet de golf : fonctionne hors ligne sur le parcours.
 // Pages de l'app : réseau d'abord (mises à jour), cache si pas de réseau.
 // Polices : cache d'abord. Les appels à l'API GitHub ne passent jamais par le cache.
-const VERSION = 'golf-v1.0.0';
+const VERSION = 'golf-v1.0.1';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {
