@@ -1121,8 +1121,28 @@ VIEWS.sauvegarde = () => {
   const syncLine = g.lastError ? `<span class="badge err" style="align-self:flex-start">⚠ ${esc(g.lastError)}</span>`
     : ui.sync === 'pending' ? '<span class="small">Sauvegarde en cours…</span>'
     : g.lastSync ? `<span style="font-size:14px;color:var(--g);font-weight:600">✓ Dernière sauvegarde : ${new Date(g.lastSync).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</span>` : '<span class="small">Pas encore de sauvegarde.</span>';
+  const undo = readUndo();
+  const undoCard = undo ? `<div class="card" style="gap:6px">
+      <span style="font-size:16px;font-weight:700">${esc(undo.label)} du ${fmtDT(undo.at)}</span>
+      <span class="small">Les données d'avant sont gardées 7 jours sur ce téléphone.</span>
+      <button type="button" class="btn sec" data-a="undoRestore">Annuler ${undo.label === 'Import' ? 'l\'import' : 'la restauration'}</button></div>` : '';
+  if (g.enabled && ghReady() && !g.lastSync && !ui.ghRemote) setTimeout(ghProbe, 0);
+  const r = !g.lastSync && ui.ghRemote;
+  const found = r && r.state === 'found';
+  const n = (k, w) => `${k} ${w}${k > 1 ? 's' : ''}`;
+  const ghBody = r && r.state === 'loading' ? '<span class="small">Recherche d\'une sauvegarde sur GitHub…</span>'
+    : found ? `<div class="card" style="background:var(--soft);border:0;gap:6px">
+        <span style="font-size:16px;font-weight:700">Sauvegarde trouvée sur GitHub</span>
+        <span style="font-size:14px;color:#3B4A40">${n(r.rounds, 'partie')} · ${n(r.players, 'joueur')} · ${n(r.golfs, 'golf')}${r.at ? ' · modifiée le ' + fmtDT(r.at) : ''}</span>
+        <button type="button" class="btn" data-a="ghRestore">Récupérer cette sauvegarde</button>
+        ${canReplace(r.rounds) ? `<button type="button" class="link" style="font-size:14px;color:#6B7A70" data-a="ghPushNow">Remplacer par les données de ce téléphone</button>`
+          : '<span class="small">Ce téléphone n\'a aucune partie : il ne peut pas remplacer cette sauvegarde.</span>'}
+        ${g.lastError && g.lastError !== GH_EXISTS && g.lastError !== GH_EMPTY ? `<span class="badge err" style="align-self:flex-start">⚠ ${esc(g.lastError)}</span>` : ''}</div>`
+    : `${syncLine}
+        <button type="button" class="btn sec" data-a="ghPushNow">Sauvegarder maintenant</button>`;
   return `<main>
     <div class="between"><h1>Sauvegarde</h1><a href="#/" class="link">← Accueil</a></div>
+    ${undoCard}
     <div class="card" style="background:var(--soft);border:0;gap:2px">
       <span style="font-size:16px;font-weight:700">Tout est sur ce téléphone</span>
       <span style="font-size:14px;color:#3B4A40">${DB.rounds.length} partie${DB.rounds.length > 1 ? 's' : ''} · ${DB.players.length} joueur${DB.players.length > 1 ? 's' : ''} · ${DB.golfs.length} golf${DB.golfs.length > 1 ? 's' : ''} · ${DB.courses.length} parcours. Supprimer l'icône de l'app efface ces données : garde une sauvegarde.</span>
@@ -1142,8 +1162,7 @@ VIEWS.sauvegarde = () => {
           <div class="field"><label class="lbl" for="gh-repo">Dépôt privé</label><input id="gh-repo" class="inp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="golf-sauvegarde" value="${esc(g.repo)}" data-c="ghRepo" data-in="ghRepo"></div>
         </div>
         <div class="field"><label class="lbl" for="gh-token">Jeton personnel GitHub</label><input id="gh-token" type="password" class="inp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="github_pat_…" value="${esc(g.token)}" data-c="ghToken" data-in="ghToken"></div>
-        ${syncLine}
-        <button type="button" class="btn sec" data-a="ghPushNow">Sauvegarder maintenant</button>
+        ${ghBody}
         <span class="small">Envoi automatique à la fin de chaque partie et après chaque correction. Le jeton reste sur ce téléphone ; il n'est jamais inclus dans les sauvegardes.</span>` : ''}
       <button type="button" class="link" style="font-size:15px" data-a="toggleHelp">${ui.showHelp ? 'Masquer l\'aide' : 'Comment créer un jeton ?'}</button>
       ${ui.showHelp ? `<div class="help"><ol>
@@ -1558,14 +1577,34 @@ document.getElementById('importFile').addEventListener('change', async e => {
     replaceDB(d, `${d.rounds.length} parties, ${d.players.length} joueurs, ${d.courses.length} parcours`);
   } catch (err) { alert('Fichier illisible : ce n\'est pas une sauvegarde du Carnet de golf.'); }
 });
+const UNDO_KEY = 'carnet-golf-v1-avant-restauration', UNDO_DAYS = 7;
+function readUndo() {
+  try {
+    const u = JSON.parse(localStorage.getItem(UNDO_KEY));
+    if (u && isValidBackup(u.data) && Date.now() - u.at < UNDO_DAYS * 864e5) return u;
+    if (u) localStorage.removeItem(UNDO_KEY);
+  } catch (e) {}
+  return null;
+}
+A.undoRestore = () => {
+  const u = readUndo(); if (!u) return;
+  if (!confirm(`Revenir aux données d'avant (${u.label.toLowerCase()} du ${fmtDT(u.at)}) ? Les données actuelles de ce téléphone seront remplacées.`)) return;
+  const cur = DB.settings.gh;
+  DB = normalize(u.data);   // avec l'état de synchronisation d'avant : un téléphone jamais synchronisé n'écrase pas GitHub
+  DB.settings.gh = Object.assign({}, DB.settings.gh, { enabled: cur.enabled, owner: cur.owner, repo: cur.repo, token: cur.token, path: cur.path, lastError: null });
+  persist(); localStorage.removeItem(UNDO_KEY);
+  ui.edit = null; ui.draft = null; ui.ghRemote = null;
+  toast('Données d\'avant retrouvées'); go('#/');
+};
 function replaceDB(d, desc, fromGh) {
   if (!confirm(`Remplacer toutes les données de ce téléphone par cette sauvegarde (${desc}) ?`)) return;
+  try { localStorage.setItem(UNDO_KEY, JSON.stringify({ at: Date.now(), label: fromGh ? 'Restauration' : 'Import', data: DB })); } catch (e) {}
   const gh = DB.settings.gh, lastExport = DB.settings.lastExport;
   DB = normalize(d);
   DB.settings.lastExport = Math.max(lastExport || 0, DB.settings.lastExport || 0) || null;
   DB.settings.gh = Object.assign({}, DB.settings.gh, { enabled: gh.enabled, owner: gh.owner, repo: gh.repo, token: gh.token, path: gh.path, lastSync: fromGh ? Date.now() : gh.lastSync, lastError: null });
   save(); DB.settings.gh.lastSyncChange = DB.meta.changedAt; persist();
-  ui.edit = null; ui.draft = null;
+  ui.edit = null; ui.draft = null; ui.ghRemote = null;
   toast('Données restaurées'); go('#/');
 }
 
@@ -1583,6 +1622,36 @@ function ghError(status) {
 }
 const ghReady = () => { const g = DB.settings.gh; return g.enabled && g.token.trim() && g.owner.trim() && g.repo.trim(); };
 let ghBusy = null, ghAgain = false;
+// Une sauvegarde qui a des parties ne peut pas être remplacée par un téléphone qui n'en a aucune
+const canReplace = remoteRounds => DB.rounds.length > 0 || remoteRounds === 0;
+const GH_EMPTY = 'Ce téléphone n\'a aucune partie : il ne peut pas remplacer la sauvegarde GitHub, qui en contient. « Récupérer cette sauvegarde » pour la retrouver ici';
+function b64decode(s) { const bin = atob(s.replace(/\s/g, '')); return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))); }
+const fmtDT = t => new Date(t).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+// Contenu de la sauvegarde GitHub, cherché tant que ce téléphone ne s'est jamais synchronisé
+async function ghProbe() {
+  const g = DB.settings.gh;
+  if (!(g.enabled && ghReady()) || g.lastSync) { ui.ghRemote = null; return; }
+  const key = [g.owner, g.repo, g.token].join('|');
+  if (ui.ghRemote && ui.ghRemote.key === key) return;
+  ui.ghRemote = { key, state: 'loading' };
+  let res;
+  try {
+    const r = await fetch(ghUrl(), { headers: ghHeaders('application/vnd.github.raw+json'), cache: 'no-store' });
+    if (r.status === 404) res = { key, state: 'none' };
+    else if (!r.ok) res = { key, state: 'error', msg: ghError(r.status) };
+    else {
+      const d = JSON.parse(await r.text());
+      res = isValidBackup(d) ? { key, state: 'found', rounds: d.rounds.length, players: d.players.length, golfs: (d.golfs || d.courses || []).length, at: d.meta && d.meta.changedAt }
+        : { key, state: 'error', msg: 'Le fichier sur GitHub n\'est pas une sauvegarde valide' };
+    }
+  } catch (e) { res = { key, state: 'error', msg: e instanceof TypeError ? 'Réseau indisponible' : e.message }; }
+  if (ui.ghRemote && ui.ghRemote.key !== key) return;   // réglages changés pendant la recherche
+  ui.ghRemote = res;
+  if (res.state === 'error') DB.settings.gh.lastError = res.msg;
+  if (route().name === 'sauvegarde') render();
+}
+let probeT;
+function scheduleProbe() { ui.ghRemote = null; clearTimeout(probeT); probeT = setTimeout(() => { if (route().name === 'sauvegarde') ghProbe(); }, 700); }
 const GH_EXISTS = 'Une sauvegarde existe déjà sur GitHub : « Restaurer GitHub » pour la récupérer, ou « Sauvegarder maintenant » pour la remplacer';
 async function ghPush(manual) {
   if (!ghReady()) { if (manual) toast('Renseigne le compte, le dépôt et le jeton.'); return; }
@@ -1595,10 +1664,15 @@ async function ghPush(manual) {
       if (!navigator.onLine) throw new Error('Pas de connexion : envoi à la prochaine ouverture avec réseau');
       let sha;
       const head = await fetch(ghUrl(), { headers: ghHeaders(), cache: 'no-store' });
-      if (head.status === 200) sha = (await head.json()).sha;
+      let remoteRounds = null;
+      if (head.status === 200) {
+        const meta = await head.json(); sha = meta.sha;
+        try { remoteRounds = JSON.parse(b64decode(meta.content)).rounds.length; } catch (e) { remoteRounds = null; }   // illisible : traité comme non vide
+      }
       else if (head.status !== 404) throw new Error(ghError(head.status));
       // Téléphone jamais synchronisé face à une sauvegarde existante : ne jamais l'écraser sans le demander
       if (sha && !g.lastSync) {
+        if (!canReplace(remoteRounds)) throw new Error(GH_EMPTY);
         if (!manual) throw new Error(GH_EXISTS);
         if (!confirm('Une sauvegarde existe déjà sur GitHub. La remplacer par les données de ce téléphone ?\n\nPour la récupérer sur ce téléphone : Annuler, puis « Restaurer GitHub ».')) {
           g.lastError = GH_EXISTS; ui.sync = null; persist(); refreshSyncUI(); return;
@@ -1623,9 +1697,9 @@ async function ghPush(manual) {
 let pushT;
 function schedulePush() { if (!ghReady()) return; clearTimeout(pushT); pushT = setTimeout(() => ghPush(), 4000); }
 function refreshSyncUI() { const n = route().name; if (n === 'carte' || n === 'sauvegarde') render(); }
-A.ghToggle = () => { DB.settings.gh.enabled = !DB.settings.gh.enabled; DB.settings.gh.lastError = null; persist(); render(); };
+A.ghToggle = () => { DB.settings.gh.enabled = !DB.settings.gh.enabled; DB.settings.gh.lastError = null; ui.ghRemote = null; persist(); render(); };
 // « Restaurer GitHub » s'active dès que le jeton est saisi ou collé, sans attendre un nouvel affichage de l'écran
-function ghButtons() { const b = document.querySelector('button[data-a="ghRestore"]'); if (b) b.disabled = !(DB.settings.gh.enabled && DB.settings.gh.token); }
+function ghButtons() { const b = document.querySelector('button[data-a="ghRestore"]'); if (b) b.disabled = !(DB.settings.gh.enabled && DB.settings.gh.token); scheduleProbe(); }
 CH.ghOwner = IN.ghOwner = el => { DB.settings.gh.owner = el.value.trim(); DB.settings.gh.lastError = null; persist(); ghButtons(); };
 CH.ghRepo = IN.ghRepo = el => { DB.settings.gh.repo = el.value.trim(); DB.settings.gh.lastError = null; persist(); ghButtons(); };
 CH.ghToken = IN.ghToken = el => { DB.settings.gh.token = el.value.trim(); DB.settings.gh.lastError = null; persist(); ghButtons(); };
