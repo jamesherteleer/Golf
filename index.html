@@ -1138,10 +1138,10 @@ VIEWS.sauvegarde = () => {
         <button type="button" class="switch${g.enabled ? ' on' : ''}" role="switch" aria-checked="${g.enabled}" aria-label="Sauvegarde automatique" data-a="ghToggle"><span></span></button></div>
       ${g.enabled ? `
         <div class="g2">
-          <div class="field"><label class="lbl" for="gh-owner">Compte GitHub</label><input id="gh-owner" class="inp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ex. jamesdupont" value="${esc(g.owner)}" data-c="ghOwner"></div>
-          <div class="field"><label class="lbl" for="gh-repo">Dépôt privé</label><input id="gh-repo" class="inp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="golf-sauvegarde" value="${esc(g.repo)}" data-c="ghRepo"></div>
+          <div class="field"><label class="lbl" for="gh-owner">Compte GitHub</label><input id="gh-owner" class="inp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ex. jamesdupont" value="${esc(g.owner)}" data-c="ghOwner" data-in="ghOwner"></div>
+          <div class="field"><label class="lbl" for="gh-repo">Dépôt privé</label><input id="gh-repo" class="inp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="golf-sauvegarde" value="${esc(g.repo)}" data-c="ghRepo" data-in="ghRepo"></div>
         </div>
-        <div class="field"><label class="lbl" for="gh-token">Jeton personnel GitHub</label><input id="gh-token" type="password" class="inp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="github_pat_…" value="${esc(g.token)}" data-c="ghToken"></div>
+        <div class="field"><label class="lbl" for="gh-token">Jeton personnel GitHub</label><input id="gh-token" type="password" class="inp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="github_pat_…" value="${esc(g.token)}" data-c="ghToken" data-in="ghToken"></div>
         ${syncLine}
         <button type="button" class="btn sec" data-a="ghPushNow">Sauvegarder maintenant</button>
         <span class="small">Envoi automatique à la fin de chaque partie et après chaque correction. Le jeton reste sur ce téléphone ; il n'est jamais inclus dans les sauvegardes.</span>` : ''}
@@ -1583,6 +1583,7 @@ function ghError(status) {
 }
 const ghReady = () => { const g = DB.settings.gh; return g.enabled && g.token.trim() && g.owner.trim() && g.repo.trim(); };
 let ghBusy = null, ghAgain = false;
+const GH_EXISTS = 'Une sauvegarde existe déjà sur GitHub : « Restaurer GitHub » pour la récupérer, ou « Sauvegarder maintenant » pour la remplacer';
 async function ghPush(manual) {
   if (!ghReady()) { if (manual) toast('Renseigne le compte, le dépôt et le jeton.'); return; }
   if (ghBusy) { ghAgain = true; return ghBusy; }
@@ -1598,8 +1599,10 @@ async function ghPush(manual) {
       else if (head.status !== 404) throw new Error(ghError(head.status));
       // Téléphone jamais synchronisé face à une sauvegarde existante : ne jamais l'écraser sans le demander
       if (sha && !g.lastSync) {
-        if (!manual) throw new Error('Une sauvegarde existe déjà sur GitHub : « Restaurer GitHub » pour la récupérer, ou « Sauvegarder maintenant » pour la remplacer');
-        if (!confirm('Une sauvegarde existe déjà sur GitHub. La remplacer par les données de ce téléphone ?')) { ui.sync = null; refreshSyncUI(); return; }
+        if (!manual) throw new Error(GH_EXISTS);
+        if (!confirm('Une sauvegarde existe déjà sur GitHub. La remplacer par les données de ce téléphone ?\n\nPour la récupérer sur ce téléphone : Annuler, puis « Restaurer GitHub ».')) {
+          g.lastError = GH_EXISTS; ui.sync = null; persist(); refreshSyncUI(); return;
+        }
       }
       const body = { message: 'Sauvegarde du ' + new Date().toLocaleString('fr-FR'), content: b64encode(JSON.stringify(backupSnapshot(), null, 1)) };
       if (sha) body.sha = sha;
@@ -1621,9 +1624,11 @@ let pushT;
 function schedulePush() { if (!ghReady()) return; clearTimeout(pushT); pushT = setTimeout(() => ghPush(), 4000); }
 function refreshSyncUI() { const n = route().name; if (n === 'carte' || n === 'sauvegarde') render(); }
 A.ghToggle = () => { DB.settings.gh.enabled = !DB.settings.gh.enabled; DB.settings.gh.lastError = null; persist(); render(); };
-CH.ghOwner = el => { DB.settings.gh.owner = el.value.trim(); DB.settings.gh.lastError = null; persist(); };
-CH.ghRepo = el => { DB.settings.gh.repo = el.value.trim(); DB.settings.gh.lastError = null; persist(); };
-CH.ghToken = el => { DB.settings.gh.token = el.value.trim(); DB.settings.gh.lastError = null; persist(); };
+// « Restaurer GitHub » s'active dès que le jeton est saisi ou collé, sans attendre un nouvel affichage de l'écran
+function ghButtons() { const b = document.querySelector('button[data-a="ghRestore"]'); if (b) b.disabled = !(DB.settings.gh.enabled && DB.settings.gh.token); }
+CH.ghOwner = IN.ghOwner = el => { DB.settings.gh.owner = el.value.trim(); DB.settings.gh.lastError = null; persist(); ghButtons(); };
+CH.ghRepo = IN.ghRepo = el => { DB.settings.gh.repo = el.value.trim(); DB.settings.gh.lastError = null; persist(); ghButtons(); };
+CH.ghToken = IN.ghToken = el => { DB.settings.gh.token = el.value.trim(); DB.settings.gh.lastError = null; persist(); ghButtons(); };
 A.ghPushNow = () => {
   ['gh-owner', 'gh-repo', 'gh-token'].forEach(id => { const el = document.getElementById(id); if (el) el.dispatchEvent(new Event('change', { bubbles: true })); });
   ghPush(true);
