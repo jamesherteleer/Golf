@@ -1558,12 +1558,12 @@ document.getElementById('importFile').addEventListener('change', async e => {
     replaceDB(d, `${d.rounds.length} parties, ${d.players.length} joueurs, ${d.courses.length} parcours`);
   } catch (err) { alert('Fichier illisible : ce n\'est pas une sauvegarde du Carnet de golf.'); }
 });
-function replaceDB(d, desc) {
+function replaceDB(d, desc, fromGh) {
   if (!confirm(`Remplacer toutes les données de ce téléphone par cette sauvegarde (${desc}) ?`)) return;
   const gh = DB.settings.gh, lastExport = DB.settings.lastExport;
   DB = normalize(d);
   DB.settings.lastExport = Math.max(lastExport || 0, DB.settings.lastExport || 0) || null;
-  DB.settings.gh = Object.assign({}, DB.settings.gh, { enabled: gh.enabled, owner: gh.owner, repo: gh.repo, token: gh.token, path: gh.path, lastSync: gh.lastSync, lastError: null });
+  DB.settings.gh = Object.assign({}, DB.settings.gh, { enabled: gh.enabled, owner: gh.owner, repo: gh.repo, token: gh.token, path: gh.path, lastSync: fromGh ? Date.now() : gh.lastSync, lastError: null });
   save(); DB.settings.gh.lastSyncChange = DB.meta.changedAt; persist();
   ui.edit = null; ui.draft = null;
   toast('Données restaurées'); go('#/');
@@ -1596,6 +1596,11 @@ async function ghPush(manual) {
       const head = await fetch(ghUrl(), { headers: ghHeaders(), cache: 'no-store' });
       if (head.status === 200) sha = (await head.json()).sha;
       else if (head.status !== 404) throw new Error(ghError(head.status));
+      // Téléphone jamais synchronisé face à une sauvegarde existante : ne jamais l'écraser sans le demander
+      if (sha && !g.lastSync) {
+        if (!manual) throw new Error('Une sauvegarde existe déjà sur GitHub : « Restaurer GitHub » pour la récupérer, ou « Sauvegarder maintenant » pour la remplacer');
+        if (!confirm('Une sauvegarde existe déjà sur GitHub. La remplacer par les données de ce téléphone ?')) { ui.sync = null; refreshSyncUI(); return; }
+      }
       const body = { message: 'Sauvegarde du ' + new Date().toLocaleString('fr-FR'), content: b64encode(JSON.stringify(backupSnapshot(), null, 1)) };
       if (sha) body.sha = sha;
       const put = await fetch(ghUrl(), { method: 'PUT', headers: Object.assign(ghHeaders(), { 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
@@ -1631,7 +1636,7 @@ A.ghRestore = async () => {
     if (!res.ok) throw new Error(ghError(res.status));
     const d = JSON.parse(await res.text());
     if (!isValidBackup(d)) throw new Error('Le fichier sur GitHub n\'est pas une sauvegarde valide');
-    replaceDB(d, `${d.rounds.length} parties, ${d.players.length} joueurs, ${d.courses.length} parcours`);
+    replaceDB(d, `${d.rounds.length} parties, ${d.players.length} joueurs, ${d.courses.length} parcours`, true);
   } catch (e) { alert(e instanceof TypeError ? 'Réseau indisponible.' : e.message); }
 };
 
