@@ -14,7 +14,7 @@
 <link rel="icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&family=Montserrat:wght@500;600;700;800&display=swap">
 <style>
 :root{--top-gap:40px;--g:#1F5E3B;--g2:#174A2E;--ink:#15201A;--mut:#4A5A50;--bg:#F6F7F4;--line:#DDE2DC;--line2:#EEF1EC;--seg:#E7EBE5;--or:#C4581C;--orbg:#FFF3E6;--orink:#7A3A0C;--red:#A33A12;--soft:#E9F1EC;--in:#C9D0C8}
 *{box-sizing:border-box}
@@ -158,6 +158,78 @@ textarea.inp{line-height:1.4;resize:vertical}
 .switch{width:56px;height:32px;border-radius:16px;border:0;padding:3px;display:flex;background:var(--in);justify-content:flex-start;flex-shrink:0}
 .switch.on{background:var(--g);justify-content:flex-end}
 .switch span{width:26px;height:26px;border-radius:13px;background:#fff;display:block}
+/* ===== Design « Nouveau » (test, 2026-12-13) : actif seulement avec <html class="d2">. Sans cette classe, design classique inchangé ===== */
+html.d2{--g:#E8742A;--g2:#CF5F18;--ink:#1C1C1E;--mut:#8A8A90;--bg:#F2F2F5;--line:#E4E4E9;--line2:#EFEFF2;--seg:#E6E6EB;--in:#DCDCE2;--soft:#FDEEE3;--or:#E8742A;--orbg:#FFF1E4;--orink:#8A4210;--red:#D23F31;--good:#2F9E5B;--gold1:#A87B22;--gold2:#E7C56A;--sh:0 6px 20px rgba(20,20,30,.07);--r:20px}
+html.d2,html.d2 body{font-family:Montserrat,system-ui,-apple-system,sans-serif}
+html.d2 h1,html.d2 .h1,html.d2 .cond{font-family:Montserrat,system-ui,sans-serif;font-weight:700;letter-spacing:-.01em}
+html.d2 h1,html.d2 .h1{font-size:30px}
+html.d2 .tile .v,html.d2 .list-item .sc,html.d2 .score .n,html.d2 .num{font-family:Montserrat,system-ui,sans-serif;font-weight:600}
+html.d2 .cap{color:#9A9AA2;font-size:12px;letter-spacing:.09em}
+html.d2 .card,html.d2 .list-item,html.d2 .tile{flex-shrink:0;border:0;border-radius:var(--r);box-shadow:var(--sh)}
+html.d2 .card{padding:16px}
+html.d2 .list-item{padding:14px 16px;min-height:68px}
+html.d2 .list-item .t{font-weight:600}
+html.d2 .tile{padding:14px 10px;gap:4px}
+html.d2 .tile .v{font-size:26px}
+html.d2 .tile .l{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:#9A9AA2}
+html.d2 .tile.flat{box-shadow:none;background:#F6F6F8}
+html.d2 .btn{border-radius:999px;font-weight:700;background:linear-gradient(180deg,#F08A3E,#E36A1F);box-shadow:0 8px 18px rgba(232,116,42,.28)}
+html.d2 .btn.sec{background:#fff;border:0;box-shadow:var(--sh);border-radius:999px;color:var(--ink)}
+html.d2 .btn.or{background:var(--ink);box-shadow:0 8px 18px rgba(0,0,0,.2)}
+html.d2 .iconbtn{border:0;box-shadow:var(--sh)}
+html.d2 .inp,html.d2 .tag{border-radius:14px;border-color:transparent;background-color:#F4F4F7}
+html.d2 .seg{border-radius:999px;padding:4px;background:var(--seg)}
+html.d2 .seg button{border-radius:999px;font-weight:600}
+html.d2 .seg button.on{box-shadow:0 2px 8px rgba(0,0,0,.12)}
+html.d2 .badge{border-radius:999px;padding:3px 9px}
+html.d2 .banner{border-radius:var(--r)}
+html.d2 .slot{border:0;box-shadow:var(--sh);border-radius:var(--r)}
+html.d2 .num{border-radius:50%;background:var(--ink)}
+html.d2 .addslot{border-radius:var(--r);border:2px dashed #D0D0D8;background:transparent;color:var(--mut)}
+html.d2 .pc{border:0;background:#F6F6F8;border-radius:16px}
+html.d2 .picklist{border:0;border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.12)}
+html.d2 .foot{background:var(--bg);padding-bottom:calc(env(safe-area-inset-bottom) + 38px)}
+html.d2 .foot.tight{padding-bottom:38px}
+html.d2 main{padding-bottom:44px}
+html.d2 .foot.tight{border-top:0}
+html.d2 .toast{border-radius:999px;background:var(--ink)}
+/* barre d'onglets : icônes au trait, bouton central orange surélevé (Jouer) */
+html.d2 nav.tabs{background:#fff;border-top:0;box-shadow:0 -6px 24px rgba(0,0,0,.06);padding-top:8px;overflow:visible}
+html.d2 nav.tabs a{border-radius:0;font-size:11px;font-weight:600;color:#9A9AA2;gap:4px;position:relative}
+html.d2 nav.tabs a.on{background:none;color:var(--ink)}
+html.d2 nav.tabs a.on svg{stroke:var(--g)}
+html.d2 nav.tabs a[href="#/"]{order:3}
+html.d2 nav.tabs a[href="#/historique"]{order:1}
+html.d2 nav.tabs a[href="#/joueurs"]{order:2}
+html.d2 nav.tabs a[href="#/golfs"]{order:4}
+html.d2 nav.tabs a[href="#/stats"]{order:5}
+html.d2 nav.tabs a[href="#/"]>svg{display:none}
+nav.tabs .fab{display:none}
+html.d2 nav.tabs .fab{display:flex;width:62px;height:62px;margin-top:-30px;border-radius:50%;align-items:center;justify-content:center;color:#fff;background:linear-gradient(180deg,#F39A55,#E36A1F);box-shadow:0 8px 20px rgba(232,116,42,.4),0 0 0 5px #fff}
+html.d2 nav.tabs a[href="#/"].on{color:var(--g)}
+/* accueil : chiffres, record, classement des joueurs (blocs propres au nouveau design) */
+.d2only{display:none}
+html.d2 .d2only{display:flex}
+.kv{display:flex;flex-direction:column;align-items:center;min-width:52px}
+.kv b{font-size:22px;font-weight:600;line-height:1.1}
+.kv span{font-size:11px;color:#9A9AA2;font-weight:600;text-transform:uppercase;letter-spacing:.05em}
+.lb{flex-shrink:0;display:flex;align-items:center;gap:12px;background:#fff;border-radius:var(--r);box-shadow:var(--sh);padding:12px 14px;color:var(--ink);text-align:left;width:100%;border:0}
+.lb .rk{display:flex;flex-direction:column;align-items:center;width:14px;font-weight:700;font-size:16px;line-height:1}
+.lb .rk i{font-style:normal;font-size:10px}
+.lb .up{color:var(--good)} .lb .down{color:var(--red)}
+.av{width:50px;height:50px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;color:var(--ink);background:#F1F1F4;box-shadow:0 0 0 3px #fff,0 0 0 6px var(--ring,#C9CDD6)}
+.lb .who{flex:1;min-width:0;display:flex;flex-direction:column}
+.lb .who b{font-size:18px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lb .who span{font-size:12px;color:#9A9AA2}
+.gold{flex-shrink:0;position:relative;overflow:hidden;border-radius:var(--r);padding:18px 18px 16px;color:#fff;background:linear-gradient(120deg,var(--gold1),var(--gold2) 55%,#C9973A);box-shadow:0 10px 24px rgba(168,123,34,.3);display:flex;flex-direction:column;gap:2px}
+.gold:before{content:'';position:absolute;inset:-40% 30% auto -20%;height:140%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.28),transparent);transform:rotate(12deg)}
+.gold .k{font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.95}
+.gold .v{font-size:40px;font-weight:800;line-height:1;letter-spacing:-.01em}
+.gold .s{font-size:13px;font-weight:600;opacity:.95}
+.gold svg{position:absolute;right:16px;top:50%;transform:translateY(-50%);opacity:.95}
+.sect{display:flex;justify-content:space-between;align-items:baseline}
+.sect b{font-size:18px;font-weight:700}
+.sect a{color:#9A9AA2;font-weight:600;font-size:15px}
 </style>
 </head>
 <body>
@@ -300,6 +372,8 @@ const clone = o => JSON.parse(JSON.stringify(o));
 
 const ICON = {
   flag: '<path d="M6 21V3l11 5-11 5"></path>',
+  tee: '<circle cx="12" cy="7" r="5"></circle><path d="M10.5 6h.01M13.5 5h.01M12.5 8.5h.01"></path><path d="M9 13h6l-2 2v6h-2v-6z"></path>',
+  trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0z"></path><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 21h8M9 17h6"></path>',
   list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"></path>',
   user: '<circle cx="12" cy="8" r="4"></circle><path d="M4 21c1-4 4-6 8-6s7 2 8 6"></path>',
   hill: '<path d="M3 20l6-12 4 7 3-4 5 9z"></path>',
@@ -308,6 +382,10 @@ const ICON = {
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"></path>',
   star: '<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"></path>'
 };
+// Design : « nouveau » par défaut (test), « classique » en un geste dans Sauvegarde ; propre à chaque appareil
+const DESIGN_KEY = 'carnet-golf-design';
+function designNew() { try { return localStorage.getItem(DESIGN_KEY) !== 'classique'; } catch (e) { return true; } }
+document.documentElement.classList.toggle('d2', designNew());
 const svg = (name, size = 22, fill = 'none') => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name]}</svg>`;
 
 /* ---------- données ---------- */
@@ -554,7 +632,7 @@ function seg(action, opts, cur, cols) {
 }
 function tabs(active) {
   const t = [['#/', 'Jouer', 'flag', 'home'], ['#/historique', 'Historique', 'list', 'hist'], ['#/joueurs', 'Joueurs', 'user', 'players'], ['#/golfs', 'Golfs', 'hill', 'courses'], ['#/stats', 'Stats', 'chart', 'stats']];
-  return `<nav class="tabs">${t.map(([h, l, i, k]) => `<a href="${h}" class="${k === active ? 'on' : ''}"${k === active ? ' aria-current="page"' : ''}>${svg(i)}${l}</a>`).join('')}</nav>`;
+  return `<nav class="tabs">${t.map(([h, l, i, k]) => `<a href="${h}" class="${k === active ? 'on' : ''}"${k === active ? ' aria-current="page"' : ''}>${svg(i)}${k === 'home' ? `<span class="fab">${svg('tee', 30)}</span>` : ''}${l}</a>`).join('')}</nav>`;
 }
 function playerSelect(id, cur, action, withAll, extra = '') {
   return `<select id="${id}" class="inp" data-c="${action}" ${extra}>${withAll ? opt('all', 'Tous les joueurs', cur) : ''}${sortedPlayers().map(p => opt(p.id, p.name, cur)).join('')}</select>`;
@@ -617,6 +695,7 @@ VIEWS.home = () => {
     </div>
     <button type="button" class="btn" data-a="newRound" style="justify-content:space-between;padding:0 20px;font-size:22px">Nouvelle partie <span style="font-size:30px;font-weight:600">+</span></button>
     ${cur}
+    ${designNew() ? homeD2() : ''}
     <div class="col">
       <div class="between"><span style="font-size:18px;font-weight:700">Dernières parties</span><a href="#/historique" style="font-weight:600">Tout voir</a></div>
       ${recent.length ? recent.map(r => roundItem(r, 'all')).join('') : '<div class="empty">Aucune partie pour l\'instant.</div>'}
@@ -624,6 +703,31 @@ VIEWS.home = () => {
     ${DB.rounds.length && (days == null || days >= 7) ? `<a href="#/sauvegarde" class="banner"><span>${days == null ? 'Aucune sauvegarde pour l\'instant' : 'Dernière sauvegarde : il y a ' + days + ' jours'}</span><b>Sauvegarder</b></a>` : ''}
   </main>${tabs('home')}`;
 };
+// Nouveau design : chiffres du joueur 1, record personnel, classement des joueurs
+function homeD2() {
+  const me = DB.players[0];
+  if (!me || !hasProfile() || !DB.rounds.some(r => r.finished)) return '';
+  const s = playerSummary(me.id);
+  const kv = (v, l) => `<div class="tile c"><span class="v">${v}</span><span class="l">${l}</span></div>`;
+  const tiles = `<div class="g3">${kv(s.avg18 == null ? '—' : Math.round(s.avg18), 'Moyenne')}${kv(s.best18 ? s.best18.st.gross : '—', 'Meilleur')}${kv(s.idx == null ? '—' : f1(s.idx), 'Index est.')}</div>`;
+  const b = s.best18;
+  const record = b ? `<a href="#/carte/${b.r.id}" class="gold"><span class="k">Record personnel</span><span class="v">${b.st.gross}</span>
+      <span class="s">${esc(roundTitle(b.r))}</span><span class="s">${dShort(b.r.date)} ${b.r.date.slice(0, 4)}</span>${svg('trophy', 58)}</a>` : '';
+  const ranked = DB.players.map(p => ({ p, s: playerSummary(p.id) })).filter(x => x.s.n)
+    .map(x => ({ ...x, idx: x.p.index != null ? x.p.index : x.s.idx }))
+    .sort((a, b) => (a.idx == null) - (b.idx == null) || (a.idx - b.idx) || (a.s.avg18 || 999) - (b.s.avg18 || 999));
+  const rings = ['#E3B341', '#7FA6D9', '#D98C84', '#9FC9A8'];
+  const trend = d => { if (d.length < 6) return ''; const a = d.slice(-3), b = d.slice(-6, -3); const m = x => x.reduce((u, v) => u + v, 0) / x.length;
+    return m(a) < m(b) ? '<i class="up">▲</i>' : m(a) > m(b) ? '<i class="down">▼</i>' : ''; };
+  const rows = ranked.map((x, i) => `<a href="#/joueurs" class="lb" data-a="openPlayer" data-id="${x.p.id}">
+      <span class="rk">${trend(x.s.diffs)}${i + 1}</span>
+      <span class="av" style="--ring:${rings[i % rings.length]}">${esc(x.p.name.trim().slice(0, 1).toUpperCase())}</span>
+      <span class="who"><b>${esc(x.p.name)}</b><span>${x.s.n} partie${x.s.n > 1 ? 's' : ''} · ${dShort(x.s.last)}</span></span>
+      <span class="kv"><b>${x.idx == null ? '—' : f1(x.idx)}</b><span>Index</span></span>
+      <span class="kv"><b>${x.s.avg18 == null ? '—' : Math.round(x.s.avg18)}</b><span>Moy.</span></span></a>`).join('');
+  return `${tiles}${record}
+    <div class="col"><div class="sect"><b>Joueurs</b><a href="#/stats">Statistiques</a></div>${rows}</div>`;
+}
 function roundItem(r, who) {
   const rps = who === 'all' ? r.players : r.players.filter(p => p.playerId === who);
   const stats = r.players.map(rp => ({ rp, st: playerRoundStats(r, rp) }));
@@ -1192,6 +1296,9 @@ VIEWS.sauvegarde = () => {
         <button type="button" class="btn sec" data-a="ghPushNow">Synchroniser maintenant</button>`;
   return `<main>
     <div class="between"><h1>Sauvegarde</h1><a href="#/" class="link">← Accueil</a></div>
+    <div class="card" style="gap:8px"><span class="cap">Design de l'app (test)</span>
+      ${seg('setDesign', [['nouveau', 'Nouveau'], ['classique', 'Classique']], designNew() ? 'nouveau' : 'classique')}
+      <span class="small">Propre à cet appareil ; les données ne changent pas.</span></div>
     <div class="card" style="background:var(--soft);border:0;gap:2px">
       <span style="font-size:16px;font-weight:700">Tout est sur ce téléphone</span>
       <span style="font-size:14px;color:#3B4A40">${DB.rounds.length} partie${DB.rounds.length > 1 ? 's' : ''} · ${DB.players.length} joueur${DB.players.length > 1 ? 's' : ''} · ${DB.golfs.length} golf${DB.golfs.length > 1 ? 's' : ''} · ${DB.courses.length} parcours. Supprimer l'icône de l'app efface ces données : garde une sauvegarde.</span>
@@ -1796,6 +1903,11 @@ var pushT, lastSyncTry = 0;
 function scheduleSync() { if (!ghAutoOn()) return; clearTimeout(pushT); pushT = setTimeout(() => ghSync(), 4000); }
 const schedulePush = scheduleSync;
 function refreshSyncUI() { const n = route().name; if ((n === 'carte' || n === 'sauvegarde') && !inputFocused()) render(); }
+A.openPlayer = el => { ui.playerSel = el.dataset.id; ui.playerDraft = null; go('#/joueurs'); };
+A.setDesign = el => {
+  try { localStorage.setItem(DESIGN_KEY, el.dataset.v); } catch (e) {}
+  document.documentElement.classList.toggle('d2', designNew()); render();
+};
 A.ghAuto = () => { const g = DB.settings.gh; g.auto = !g.auto; g.lastError = null; persist(); render(); if (ghAutoOn()) ghSync(); };
 // « Restaurer GitHub » s'active dès que le jeton est saisi ou collé, sans attendre un nouvel affichage de l'écran
 function ghButtons() { const b = document.querySelector('button[data-a="ghRestore"]'); if (b) b.disabled = !ghReady(); scheduleProbe(); }
