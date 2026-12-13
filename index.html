@@ -178,6 +178,31 @@ nav.tabs a[href="#/"].on{color:var(--g)}
 .parcs .pc{background:transparent;border-radius:0;border-bottom:1px solid rgba(255,255,255,.28);padding:12px 2px;color:#fff}
 .parcs .pc .small,.parcs .pc span{color:rgba(255,255,255,.85)!important}
 .parcs .link{color:#fff;padding-top:6px}
+/* saisie coup par coup */
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 10px 0 4px;border-radius:999px;border:0;background:#F1F1F4;font-size:14px;font-weight:600;color:var(--ink)}
+.chip b{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:#fff;font-size:12px}
+.chip i{font-style:normal;font-weight:700;min-width:16px;text-align:center}
+.chip.on{box-shadow:0 0 0 2px var(--g)}
+.chip.q1 i,.clubt .q1{color:#1F7A4A}.chip.q2 i,.clubt .q2{color:#5FA36F}.chip.q3 i,.clubt .q3{color:#C98A1B}.chip.q4 i,.clubt .q4{color:var(--red)}.chip.q0 i{color:#9A9AA2}
+.chip.qp{background:#FCE9E7;color:var(--red)}
+.qrow{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.qb{display:flex;flex-direction:column;align-items:center;gap:1px;min-height:52px;border-radius:14px;border:0;background:#F4F4F7;font-size:11px;font-weight:600;color:var(--mut)}
+.qb b{font-size:18px;color:var(--ink)}
+.qb.on.q1{background:#1F7A4A;color:#fff}.qb.on.q2{background:#5FA36F;color:#fff}.qb.on.q3{background:#E3A93B;color:#fff}.qb.on.q4{background:var(--red);color:#fff}
+.qb.on b{color:#fff}
+.clubs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.club{min-height:46px;border-radius:14px;border:0;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.08);font-size:14px;font-weight:600;color:var(--ink);padding:0 6px}
+.club:active{background:var(--soft)}
+.club.pen{color:var(--red);box-shadow:none;background:#FCE9E7}
+.club[disabled]{opacity:.45}
+.score.sm{min-width:88px;align-items:center}
+.score.sm .n{font-size:40px}
+.clubt{display:grid;grid-template-columns:1.6fr .8fr 1fr 1fr;gap:6px 8px;font-size:14px}
+.clubt .h{font-size:11px;font-weight:700;color:#9A9AA2;text-transform:uppercase;letter-spacing:.05em}
+.clubt span:not(.h){font-weight:600}
+.clubrow{display:grid;grid-template-columns:1fr 1.25fr 40px;gap:6px;align-items:center}
+.clubrow .inp{font-size:16px;padding:0 10px}
 /* accueil : record personnel */
 .gold{flex-shrink:0;position:relative;overflow:hidden;border-radius:var(--r);padding:18px 18px 16px;color:#fff;background:linear-gradient(120deg,var(--gold1),var(--gold2) 55%,#C9973A);box-shadow:0 10px 24px rgba(168,123,34,.3);display:flex;flex-direction:column;gap:2px}
 .gold:before{content:'';position:absolute;inset:-40% 30% auto -20%;height:140%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.28),transparent);transform:rotate(12deg)}
@@ -504,8 +529,35 @@ function buildRoundPlayer(course, holes, slot) {
   return {
     playerId: pl.id, name: pl.name, tee: slot.tee, sex: slot.sex, index: pl.index,
     sss: rating ? rating.sss : null, slope: rating ? rating.slope : null, ch,
-    scores: new Array(holes.length).fill(null), putts: new Array(holes.length).fill(null)
+    scores: new Array(holes.length).fill(null), putts: new Array(holes.length).fill(null),
+    ...(pl.detailed ? { detail: true, shots: holes.map(() => []) } : {})
   };
+}
+/* ---------- Saisie coup par coup ----------
+   rp.detail : ce joueur note chaque coup sur cette partie. rp.shots[trou] = [{ c: club, q: 1 à 4 ou null }, { c: 'Pénalité', pen: true }].
+   Le score du trou = coups notés + putts ; il est recalculé à chaque changement. Barème de Fred : 1 = parfait, 4 = raté. */
+const QUAL = { 1: 'Parfait', 2: 'Bien', 3: 'Moins bien', 4: 'Raté' };
+const DEFAULT_CLUBS = [['Drive', 'Loin sur le fairway'], ['Hybride 4', 'Loin sur le fairway'], ['Hybride 7', 'Près du green'],
+  ['Bunker fairway', 'Sorti et avancé'], ['Bunker entre-deux', ''], ['Bunker green', ''], ['Approche', 'À 3 m max du drapeau']];
+const PUTT_OBJ = '2 putts maximum';
+function clubsOf(pl) { return pl && pl.clubs && pl.clubs.length ? pl.clubs : DEFAULT_CLUBS.map(([name, obj]) => ({ name, obj })); }
+function holeShots(rp, h) { if (!rp.shots) rp.shots = rp.scores.map(() => []); if (!rp.shots[h]) rp.shots[h] = []; return rp.shots[h]; }
+function syncDetailScore(rp, h) {
+  const sh = (rp.shots && rp.shots[h]) || [], pu = rp.putts[h];
+  rp.scores[h] = sh.length || pu != null ? sh.length + (pu || 0) : null;
+}
+// Bilan par club d'une liste de coups : nombre, note moyenne (sur les coups notés), part de coups parfaits
+function clubStats(shots) {
+  const m = new Map();
+  shots.forEach(x => { if (x.pen) return; const k = x.c; if (!m.has(k)) m.set(k, { c: k, n: 0, q: [] }); const e = m.get(k); e.n++; if (x.q) e.q.push(x.q); });
+  return [...m.values()].map(e => ({ c: e.c, n: e.n, avg: e.q.length ? sum(e.q) / e.q.length : null, perfect: e.q.length ? e.q.filter(v => v === 1).length / e.q.length : null }));
+}
+function clubTable(rows, title, sub) {
+  if (!rows.length) return '';
+  return `<div class="card" style="gap:8px"><div class="between"><span style="font-size:16px;font-weight:700">${title}</span><span class="small">${sub}</span></div>
+    <div class="clubt"><span class="h">Club</span><span class="h">Coups</span><span class="h">Note moy.</span><span class="h">Parfaits</span>
+    ${rows.map(e => `<span>${esc(e.c)}</span><span>${e.n}</span><span class="q${e.avg == null ? 0 : Math.round(e.avg)}">${e.avg == null ? '—' : f1(e.avg)}</span><span>${e.perfect == null ? '—' : Math.round(e.perfect * 100) + ' %'}</span>`).join('')}</div>
+    <span class="small">Note : 1 parfait · 2 bien · 3 moins bien · 4 raté.</span></div>`;
 }
 function draftHoles(d) {
   const course = C(d.courseId);
@@ -806,6 +858,7 @@ VIEWS.partie = (rt) => {
       const rc = st.recv[h], net = shown - rc, pts = Math.max(0, 2 + hole.par - net);
       hcp = `Reçoit ${rc} coup${rc > 1 ? 's' : ''} ici · net ${net} · ${pts} pt${pts > 1 ? 's' : ''}` + (hole.si == null ? ' (≈)' : '');
     }
+    if (rp.detail) return detailCard(r, h, hole, rp, pi, st, shown, label, dis, hcp);
     return `<div class="pcard">
       <div class="between"><span style="font-size:18px;font-weight:700">${esc(pName(rp))}</span>
         <span style="font-size:14px;color:var(--mut)">Total <b style="color:var(--ink)">${st.gross}</b> · <b style="color:var(--ink)">${st.played ? sgn(st.toPar) : '—'}</b>${r.format === 'stbl' && st.hasHcp ? ` · <b style="color:var(--ink)">${st.pts} pts</b>` : ''}</span></div>
@@ -815,7 +868,7 @@ VIEWS.partie = (rt) => {
         <button type="button" class="step plus" data-a="stroke" data-p="${pi}" data-d="1" aria-label="Ajouter un coup à ${esc(pName(rp))}"${dis}>+</button>
       </div>
       ${ui.showPutts ? `<div class="mini">Putts <button type="button" data-a="putt" data-p="${pi}" data-d="-1" aria-label="Retirer un putt">−</button><b style="min-width:20px;text-align:center;color:var(--ink);font-size:18px">${rp.putts[h] == null ? '–' : rp.putts[h]}</b><button type="button" data-a="putt" data-p="${pi}" data-d="1" aria-label="Ajouter un putt">+</button></div>` : ''}
-      <span class="small">${hcp}</span>
+      <div class="between"><span class="small">${hcp}</span><button type="button" class="link" style="font-size:14px;min-height:32px" data-a="detailToggle" data-p="${pi}">Coup par coup</button></div>
     </div>`;
   }).join('');
   const sub = [hole.si != null ? 'Index du trou ' + hole.si : '', hole.m ? hole.m + ' m' : ''].filter(Boolean).join(' · ');
@@ -838,6 +891,31 @@ VIEWS.partie = (rt) => {
     ? '<button type="button" class="btn or" data-a="finishRound">Terminer la partie ✓</button>'
     : '<button type="button" class="btn" data-a="goHole" data-i="' + (h + 1) + '">Trou suivant →</button>'}</div>`;
 };
+
+function detailCard(r, h, hole, rp, pi, st, shown, label, dis, hcp) {
+  const sh = (rp.shots && rp.shots[h]) || [], key = r.id + ':' + h + ':' + pi;
+  const sel = ui.selShot && ui.selShot.key === key && ui.selShot.i < sh.length ? ui.selShot.i : sh.length - 1;
+  const clubs = clubsOf(P(rp.playerId)), cur = sh[sel];
+  const obj = cur && !cur.pen ? (clubs.find(c => c.name === cur.c) || {}).obj : '';
+  const chips = sh.map((x, i) => `<button type="button" class="chip q${x.pen ? 'p' : x.q || 0}${i === sel ? ' on' : ''}" data-a="shotSel" data-p="${pi}" data-i="${i}" aria-label="Coup ${i + 1} : ${esc(x.c)}${x.q ? ', ' + QUAL[x.q] : ''}"><b>${i + 1}</b>${esc(x.c)}${x.pen ? '' : `<i>${x.q || '?'}</i>`}</button>`).join('');
+  const quality = cur && !cur.pen ? `<div class="qrow">${[1, 2, 3, 4].map(v => `<button type="button" class="qb q${v}${cur.q === v ? ' on' : ''}" data-a="shotQ" data-p="${pi}" data-v="${v}"><b>${v}</b>${QUAL[v]}</button>`).join('')}</div>` : '';
+  return `<div class="pcard">
+      <div class="between"><span style="font-size:18px;font-weight:700">${esc(pName(rp))}</span>
+        <span style="font-size:14px;color:var(--mut)">Total <b style="color:var(--ink)">${st.gross}</b> · <b style="color:var(--ink)">${st.played ? sgn(st.toPar) : '—'}</b>${r.format === 'stbl' && st.hasHcp ? ` · <b style="color:var(--ink)">${st.pts} pts</b>` : ''}</span></div>
+      <div class="between" style="align-items:flex-end">
+        <div class="col" style="gap:2px"><span class="lbl">Coups du trou</span><div class="chips">${chips || '<span class="small">Touche un club pour noter le 1er coup.</span>'}</div></div>
+        <div class="score sm"><span class="n${rp.scores[h] == null ? ' unset' : ''}">${shown}</span><span class="t">${label}</span></div>
+      </div>
+      ${cur ? `<div class="between" style="gap:8px"><span class="small">${cur.pen ? 'Pénalité : un coup, sans note.' : 'Coup ' + (sel + 1) + ' · ' + esc(cur.c) + (obj ? ' · objectif : ' + esc(obj) : '')}</span>
+        <button type="button" class="link danger" style="font-size:14px;min-height:32px" data-a="shotDel" data-p="${pi}">Retirer</button></div>` : ''}
+      ${quality}
+      <div class="clubs">${clubs.map((c, ci) => `<button type="button" class="club" data-a="shotAdd" data-p="${pi}" data-c="${ci}"${dis}>${esc(c.name)}</button>`).join('')}
+        <button type="button" class="club pen" data-a="shotAdd" data-p="${pi}" data-c="pen"${dis}>Pénalité</button></div>
+      <div class="between"><div class="mini">Putts <button type="button" data-a="putt" data-p="${pi}" data-d="-1" aria-label="Retirer un putt"${dis}>−</button><b style="min-width:20px;text-align:center;color:var(--ink);font-size:18px">${rp.putts[h] == null ? '–' : rp.putts[h]}</b><button type="button" data-a="putt" data-p="${pi}" data-d="1" aria-label="Ajouter un putt"${dis}>+</button></div>
+        <span class="small">objectif : ${PUTT_OBJ}</span></div>
+      <div class="between"><span class="small">${hcp}</span><button type="button" class="link" style="font-size:14px;min-height:32px" data-a="detailToggle" data-p="${pi}">Saisie simple</button></div>
+    </div>`;
+}
 
 /* ---------- Carte de score ---------- */
 function syncBadge() {
@@ -876,6 +954,7 @@ VIEWS.carte = (rt) => {
       <span style="font-size:16px;font-weight:700">${esc(pName(rp))}</span>
       <div class="row" style="gap:6px;align-items:baseline"><span class="v">${st.played ? st.gross : '—'}</span><span style="font-size:15px;font-weight:600;color:var(--mut)">${st.played ? sgn(st.toPar) : ''}</span></div>
       ${!st.complete ? `<span class="s">${st.played}/${st.total} trous</span>` : ''}
+      ${st.played ? `<span class="s">${sgn(st.toPar)} · ${(st.toPar / st.played >= 0 ? '+' : '') + f1(st.toPar / st.played)} / trou</span>` : ''}
       <span class="s">${st.hasHcp ? 'Net ' + st.net : 'Sans index'}</span>
       <span class="s">${st.hasHcp ? st.pts + ' pts Stbl' : 'brut seul'}</span>
       ${st.diff != null ? `<span class="s">Diff. ${f1(st.diff)}${st.diff9 != null ? ' (éq. 18 t.)' : ''}</span>` : ''}
@@ -898,6 +977,8 @@ VIEWS.carte = (rt) => {
     <div style="display:grid;grid-template-columns:repeat(${n === 4 ? 2 : Math.min(n, 3)},minmax(0,1fr));gap:8px">${sums}</div>
     ${r.finished ? `<div class="card" style="gap:0;padding:10px 14px 4px"><span class="cap" style="padding-bottom:6px">Compte pour l'index</span>${idxRows}</div>` : ''}
     ${r.format === 'stbl' ? '<span class="small">Partie en Stableford.</span>' : ''}
+    ${r.players.filter(rp => rp.shots && rp.shots.some(x => x && x.length)).map(rp => clubTable(clubStats(rp.shots.flat()), 'Coups par club · ' + esc(pName(rp)), 'cette partie')).join('')}
+    <div class="field"><label class="lbl" for="r-notes">Notes (conditions, leçons, 2e balle…)</label><textarea id="r-notes" class="inp" rows="3" style="min-height:84px;padding-top:10px" data-c="roundNotes">${esc(r.notes || '')}</textarea></div>
   </main>
   <div class="foot">${r.finished ? `<a href="#/corriger/${r.id}" class="btn">Corriger</a>` : `<a href="#/partie/${r.id}" class="btn">Reprendre la partie</a>
     <button type="button" class="link danger" style="align-self:center" data-a="deleteRound">Supprimer cette partie</button>`}</div>`;
@@ -989,6 +1070,14 @@ VIEWS.joueurs = () => {
       </div>
       <span class="small">Sans index, l'app compte seulement les coups (brut).</span>
     </div>
+    ${isNew ? '' : `<div class="card" style="gap:10px">
+      <div class="between" style="gap:12px"><span><span style="font-size:16px;font-weight:600">Saisie coup par coup</span><br>
+        <span class="small">Chaque coup avec son club et sa note, de 1 (parfait) à 4 (raté).</span></span>
+        <button type="button" class="switch${p.detailed ? ' on' : ''}" role="switch" aria-checked="${!!p.detailed}" aria-label="Saisie coup par coup" data-a="pDetailed"><span></span></button></div>
+      ${p.detailed ? `<span class="cap">Clubs et objectifs</span>
+        ${clubsOf(p).map((c, i) => `<div class="clubrow"><input class="inp" aria-label="Club ${i + 1}" value="${esc(c.name)}" data-c="clubName" data-i="${i}"><input class="inp" aria-label="Objectif du club ${i + 1}" placeholder="Objectif" value="${esc(c.obj || '')}" data-c="clubObj" data-i="${i}"><button type="button" class="iconbtn" aria-label="Retirer ce club" data-a="clubDel" data-i="${i}">${svg('trash', 20)}</button></div>`).join('')}
+        <button type="button" class="link" style="align-self:flex-start" data-a="clubAdd">+ Ajouter un club</button>` : ''}
+    </div>`}
     ${isNew ? '<button type="button" class="btn" data-a="playerCreate">Valider</button>' : `
     <div class="g4">
       <div class="tile c"><span class="v">${s.n}</span><span class="s">parties</span></div>
@@ -1193,6 +1282,7 @@ VIEWS.stats = () => {
       <div class="tile"><span class="l">Index estimé</span><span class="v">${f1(s.idx)}</span><span class="s">${s.diffs.length} différentiel${s.diffs.length > 1 ? 's' : ''}</span></div>
     </div>
     ${chart}
+    ${clubTable(clubStats(s.list.flatMap(({ rp }) => rp.shots ? rp.shots.flat() : [])), 'Coups par club', s.list.filter(({ rp }) => rp.shots && rp.shots.some(x => x && x.length)).length + ' parties notées coup par coup')}
     <div class="card">
       <span style="font-size:16px;font-weight:700">Répartition des trous</span>
       <div class="dist">${cat.map((n, i) => n ? `<span style="width:${(n / tot * 100).toFixed(1)}%;background:${D[i][1]}"></span>` : '').join('')}</div>
@@ -1419,10 +1509,42 @@ A.strokePar = el => {
 A.putt = el => {
   const r = curRound(), h = curHole(r), rp = r.players[num(el, 'p')], d = Number(el.dataset.d);
   const cur = rp.putts[h];
-  rp.putts[h] = cur == null ? (d > 0 ? 2 : 1) : Math.max(0, Math.min(10, cur + d));
+  if (rp.detail) {
+    if (r.holes[h].par == null) return;
+    rp.putts[h] = cur == null ? (d > 0 ? 1 : 0) : Math.max(0, Math.min(10, cur + d));
+    syncDetailScore(rp, h);
+  } else rp.putts[h] = cur == null ? (d > 0 ? 2 : 1) : Math.max(0, Math.min(10, cur + d));
   r.updatedAt = Date.now(); save(); render();
 };
+CH.roundNotes = el => { const r = R(route().id); if (!r || (r.notes || '') === el.value) return; r.notes = el.value; r.updatedAt = Date.now(); save(); };
 A.togglePutts = () => { ui.showPutts = !ui.showPutts; render(); };
+function detailEdit(el, fn) {
+  const r = curRound(), h = curHole(r), pi = num(el, 'p'), rp = r.players[pi];
+  if (r.holes[h].par == null) return;
+  fn(r, h, pi, rp, holeShots(rp, h));
+  syncDetailScore(rp, h); r.updatedAt = Date.now(); save(); render();
+}
+A.shotAdd = el => detailEdit(el, (r, h, pi, rp, sh) => {
+  const c = el.dataset.c;
+  sh.push(c === 'pen' ? { c: 'Pénalité', pen: true } : { c: clubsOf(P(rp.playerId))[Number(c)].name, q: null });
+  ui.selShot = { key: r.id + ':' + h + ':' + pi, i: sh.length - 1 };
+});
+A.shotSel = el => { const r = curRound(); ui.selShot = { key: r.id + ':' + curHole(r) + ':' + num(el, 'p'), i: num(el, 'i') }; render(); };
+function selIndex(r, h, pi, sh) { const k = r.id + ':' + h + ':' + pi; return ui.selShot && ui.selShot.key === k && ui.selShot.i < sh.length ? ui.selShot.i : sh.length - 1; }
+A.shotQ = el => detailEdit(el, (r, h, pi, rp, sh) => {
+  const x = sh[selIndex(r, h, pi, sh)]; if (!x || x.pen) return;
+  const v = Number(el.dataset.v); x.q = x.q === v ? null : v;
+});
+A.shotDel = el => detailEdit(el, (r, h, pi, rp, sh) => {
+  const i = selIndex(r, h, pi, sh); if (i < 0) return;
+  sh.splice(i, 1); ui.selShot = { key: r.id + ':' + h + ':' + pi, i: Math.min(i, sh.length - 1) };
+});
+A.detailToggle = el => {
+  const r = curRound(), rp = r.players[num(el, 'p')];
+  if (rp.detail) { if (!confirm('Passer en saisie simple ? Les coups déjà notés sont gardés, mais le score se saisira de nouveau avec + et −.')) return; rp.detail = false; }
+  else rp.detail = true;
+  r.updatedAt = Date.now(); save(); render();
+};
 A.finishRound = () => {
   const r = curRound();
   const missing = r.holes.filter((_, i) => r.players.some(p => p.scores[i] == null)).length;
@@ -1485,6 +1607,12 @@ A.deleteRound = () => {
 /* joueurs */
 CH.playerSel = el => { ui.playerSel = el.value; if (el.value === '__new') ui.playerDraft = null; render(); };
 function playerTarget() { return ui.playerSel === '__new' ? ui.playerDraft : P(ui.playerSel); }
+function ownClubs(p) { if (!p.clubs || !p.clubs.length) p.clubs = clubsOf(p).map(c => ({ ...c })); return p.clubs; }
+A.pDetailed = () => { const p = playerTarget(); p.detailed = !p.detailed; playerChanged(); render(); };
+CH.clubName = el => { const p = playerTarget(), c = ownClubs(p)[num(el, 'i')], v = el.value.trim(); if (!c) return; if (v) { c.name = v; playerChanged(); } else el.value = c.name; };
+CH.clubObj = el => { const p = playerTarget(), c = ownClubs(p)[num(el, 'i')]; if (!c) return; c.obj = el.value.trim(); playerChanged(); };
+A.clubDel = el => { const p = playerTarget(), cl = ownClubs(p); if (cl.length <= 1) return toast('Garde au moins un club.'); cl.splice(num(el, 'i'), 1); playerChanged(); render(); };
+A.clubAdd = () => { const p = playerTarget(); ownClubs(p).push({ name: 'Nouveau club', obj: '' }); playerChanged(); render(); };
 function playerChanged() { if (ui.playerSel !== '__new') { save(); schedulePush(); } }
 CH.pName = el => { const p = playerTarget(), v = el.value.trim(); if (v) { p.name = v; delete p.blank; playerChanged(); } else el.value = p.name; };
 CH.pIndex = el => {
