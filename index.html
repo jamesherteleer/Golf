@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Carnet de golf</title>
+<title>Golf Scorebook</title>
 <meta name="theme-color" content="#F6F7F4">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -310,13 +310,13 @@ function playerRoundStats(round, rp) {
   if (recv) { res.net = gross - recvSum; res.pts = pts; }
   res.putts = puttsN > 0 && puttsN === played ? putts : null;
   res.diff = null; res.diff9 = null; res.noDiff = null;
-  if (!res.complete) res.noDiff = 'partie incomplète';
-  else if (holes.some(h => h.par == null)) res.noDiff = 'par non indiqué';
-  else if (rp.sss == null || rp.slope == null) res.noDiff = 'sans SSS/Slope';
+  if (!res.complete) res.noDiff = 'incomplete round';
+  else if (holes.some(h => h.par == null)) res.noDiff = 'par not entered';
+  else if (rp.sss == null || rp.slope == null) res.noDiff = 'no SSS/Slope';
   else if (holes.length === 18) res.diff = (113 / rp.slope) * (ags - rp.sss);
   else if (holes.length === 9) {
     // 9 trous → équivalent 18 trous (WHS 2024) : différentiel des 9 trous joués + différentiel attendu sur 9 trous
-    if (rp.index == null) res.noDiff = '9 trous sans index';
+    if (rp.index == null) res.noDiff = '9 holes without index';
     else {
       const sss9 = round.courseHoles === 18 ? rp.sss / 2 : rp.sss;
       res.diff9 = (113 / slope9(rp.slope, round.courseHoles)) * (ags - sss9);
@@ -339,13 +339,13 @@ function estimateIndex(diffs) {
 
 /* ---------- utilitaires ---------- */
 const KEY = 'carnet-golf-v1';
-const TEES = ['Jaune', 'Blanc', 'Bleu', 'Rouge', 'Noir', 'Violet', 'Orange'];
-const TEE_BG = { Jaune: '#F7E7A6', Blanc: '#FFFFFF', Bleu: '#CFE0F5', Rouge: '#F6D3CF', Noir: '#D9DCDA', Violet: '#E4D7F2', Orange: '#FADDC4' };
-const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
-const MONTHS_L = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
+const TEES = ['Yellow', 'White', 'Blue', 'Red', 'Black', 'Purple', 'Orange'];
+const TEE_BG = { Yellow: '#F7E7A6', White: '#FFFFFF', Blue: '#CFE0F5', Red: '#F6D3CF', Black: '#D9DCDA', Purple: '#E4D7F2', Orange: '#FADDC4' };
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS_L = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const f1 = n => (n == null || isNaN(n)) ? '—' : (Math.round(n * 10) / 10).toFixed(1).replace('.', ',');
+const f1 = n => (n == null || isNaN(n)) ? '—' : (Math.round(n * 10) / 10).toFixed(1);
 const f0 = n => (n == null || isNaN(n)) ? '—' : String(Math.round(n));
 const sgn = n => n > 0 ? '+' + n : String(n);
 const parseNum = v => { if (v == null) return null; const s = String(v).trim().replace(',', '.'); if (s === '') return null; const n = Number(s); return isFinite(n) ? n : null; };
@@ -373,7 +373,7 @@ const svg = (name, size = 22, fill = 'none') => `<svg width="${size}" height="${
 
 /* ---------- données ---------- */
 function spot(name) { return { id: uid(), name, rating: 0, comment: '' }; }
-function newGolf(name) { return { id: uid(), name: name || '', address: '', rating: 0, notes: '', practices: [spot('Practice')], restaurants: [spot('Restaurant')] }; }
+function newGolf(name) { return { id: uid(), name: name || '', address: '', rating: 0, notes: '', practices: [spot('Driving range')], restaurants: [spot('Restaurant')] }; }
 function emptyDB() {
   return {
     version: 2,
@@ -404,7 +404,7 @@ function normalize(d) {
     // v1 → v2 : chaque terrain devient un golf avec un seul parcours, « Parcours 1 »
     d.courses.forEach(c => {
       const g = newGolf(c.name); g.rating = c.rating || 0;
-      d.golfs.push(g); c.golfId = g.id; c.name = 'Parcours 1';
+      d.golfs.push(g); c.golfId = g.id; c.name = 'Course 1';
     });
     d.rounds.forEach(r => {
       const c = d.courses.find(x => x.id === r.courseId), g = c && d.golfs.find(x => x.id === c.golfId);
@@ -427,6 +427,40 @@ function normalize(d) {
   });
   return d;
 }
+/* v1.6 : l'app passe en anglais. Les données saisies en français (v1.5.1 et avant, ou envoyées par un appareil
+   pas encore à jour) sont traduites : clubs, objectifs, couleurs de départ, noms par défaut, notes de l'import.
+   Renvoie true si quelque chose a changé ; l'appelant date les changements (save ou stampChanges). */
+function translateLegacy(d) {
+  const CLUB = { 'Hybride 3': 'Hybrid 3', 'Hybride 4': 'Hybrid 4', 'Hybride 7': 'Hybrid 7', 'Approche': 'Approach', 'Bunker fairway': 'Fairway bunker',
+    'Bunker entre-deux': 'Mid bunker', 'Bunker green': 'Greenside bunker', 'Pénalité': 'Penalty', 'Coup': 'Shot', 'Nouveau club': 'New club' };
+  const OBJ = { 'Loin sur le fairway': 'Far on fairway', 'Près du green': 'Close to green', 'Sorti et avancé': 'Out & advanced', 'À 3 m max du drapeau': '3 m max to flag' };
+  const TEE = { Jaune: 'Yellow', Blanc: 'White', Bleu: 'Blue', Rouge: 'Red', Noir: 'Black', Violet: 'Purple' };
+  let changed = false;
+  const tr = (o, k, f) => { if (o && typeof o[k] === 'string') { const v = f(o[k]); if (v !== o[k]) { o[k] = v; changed = true; } } };
+  const club = v => CLUB[v] || v.replace(/^Fer (\d+)$/, '$1 iron');
+  const obj = v => OBJ[v] || v;
+  const tee = v => TEE[v] || v;
+  const course = v => v === '18 trous' ? '18 holes' : v.replace(/^Parcours (\d+)$/, 'Course $1');
+  const notes = v => v.replace(/^2e balle$/m, '2nd ball')
+    .replace('Golf à préciser (« mrtli » dans le tableau)', 'Golf to be confirmed ("mrtli" in the spreadsheet)')
+    .replace(/^Noms dans le tableau de Fred : /, 'Names in Fred\'s spreadsheet: ')
+    .replace(/^Créé à l'import du tableau de Fred \(pars : (.*)\)\.$/, 'Created when importing Fred\'s spreadsheet (pars: $1).');
+  (d.players || []).forEach(p => {
+    tr(p, 'tee', tee);
+    if (p.blank) tr(p, 'name', v => v === 'Joueur 1' ? 'Player 1' : v);
+    (p.clubs || []).forEach(c => { tr(c, 'name', club); tr(c, 'obj', obj); });
+  });
+  (d.golfs || []).forEach(g => tr(g, 'notes', notes));
+  (d.courses || []).forEach(c => { tr(c, 'name', course); tr(c, 'notes', notes); (c.tees || []).forEach(t => tr(t, 'color', tee)); });
+  (d.rounds || []).forEach(r => {
+    tr(r, 'courseName', course); tr(r, 'notes', notes);
+    (r.players || []).forEach(rp => {
+      tr(rp, 'tee', tee);
+      (rp.shots || []).forEach(h => (h || []).forEach(x => tr(x, 'c', club)));
+    });
+  });
+  return changed;
+}
 function isValidBackup(d) {
   return d && typeof d === 'object' && (d.version === 1 || d.version === 2) && Array.isArray(d.players) && Array.isArray(d.courses) && Array.isArray(d.rounds);
 }
@@ -440,7 +474,7 @@ function load() {
 let DB = load();
 function persist() {
   try { localStorage.setItem(KEY, JSON.stringify(DB)); }
-  catch (e) { toast('Impossible d\'enregistrer : mémoire pleine ?'); console.error(e); }
+  catch (e) { toast('Could not save: storage full?'); console.error(e); }
 }
 // === SYNC-START (fonctions pures, testées par _tests/test-synchro.js)
 // Chaque élément porte sa date de modification (updatedAt) ; chaque suppression laisse une trace (deleted[id]).
@@ -496,14 +530,15 @@ const parTxt = c => 'par ' + (coursePar(c) ?? '—');
 const parOf = holes => sum(holes.map(h => h.par ?? 4));
 // Tri du plus joué au moins joué (puis par nom)
 const plays = (key, id) => DB.rounds.filter(r => r[key] === id).length;
-const byPlays = (list, key) => list.slice().sort((a, b) => plays(key, b.id) - plays(key, a.id) || (a.name || '').localeCompare(b.name || '', 'fr'));
+const byPlays = (list, key) => list.slice().sort((a, b) => plays(key, b.id) - plays(key, a.id) || (a.name || '').localeCompare(b.name || '', 'en'));
 // Joueur 1 = joueur principal ; « blank » = fiche effacée, à recréer
 const hasProfile = () => !!(DB.players[0] && !DB.players[0].blank);
 // « Golf · Parcours • 18 trous »
 function roundTitle(r) {
   const c = C(r.courseId), g = c ? G(c.golfId) : G(r.golfId);
-  const gn = g ? g.name : (r.golfName || 'Sans golf'), cn = c ? c.name : (r.courseName || '');
-  return gn + (cn ? ' · ' + cn : '') + ' • ' + r.holes.length + ' trous';
+  const gn = g ? g.name : (r.golfName || 'No golf'), cn = c ? c.name : (r.courseName || '');
+  const hl = r.holes.length + ' holes';   // import du tableau : les sorties en 18 trous s'appellent « 18 holes »
+  return gn + (cn && cn !== hl ? ' · ' + cn : '') + ' • ' + hl;
 }
 const R = id => DB.rounds.find(r => r.id === id);
 const pName = rp => (P(rp.playerId) || {}).name || rp.name || '?';
@@ -520,10 +555,10 @@ const ui = {
 function slotInfo(course, slot, holes) {
   const pl = P(slot.playerId);
   if (!pl) return '';
-  if (pl.index == null) return 'Sans index · coups bruts';
+  if (pl.index == null) return 'No index · gross strokes';
   const rating = teeRating(course, slot.tee, slot.sex);
   const ch = courseHandicap(pl.index, rating, parOf(holes), holes.length, course ? course.holes : holes.length);
-  return 'Index ' + f1(pl.index) + ' → ' + (rating ? '' : '≈ ') + ch + ' coups' + (rating ? '' : ' (sans SSS/Slope)');
+  return 'Index ' + f1(pl.index) + ' → ' + (rating ? '' : '≈ ') + ch + ' strokes' + (rating ? '' : ' (no SSS/Slope)');
 }
 function buildRoundPlayer(course, holes, slot) {
   const pl = P(slot.playerId);
@@ -537,12 +572,12 @@ function buildRoundPlayer(course, holes, slot) {
   };
 }
 /* ---------- Saisie coup par coup ----------
-   rp.detail : ce joueur note chaque coup sur cette partie. rp.shots[trou] = [{ c: club, q: 1 à 4 ou null }, { c: 'Pénalité', pen: true }].
+   rp.detail : ce joueur note chaque coup sur cette partie. rp.shots[trou] = [{ c: club, q: 1 à 4 ou null }, { c: 'Penalty', pen: true }].
    Le score du trou = coups notés + putts ; il est recalculé à chaque changement. Barème de Fred : 1 = parfait, 4 = raté. */
-const QUAL = { 1: 'Parfait', 2: 'Bien', 3: 'Moins bien', 4: 'Raté' };
-const DEFAULT_CLUBS = [['Drive', 'Loin sur le fairway'], ['Hybride 4', 'Loin sur le fairway'], ['Hybride 7', 'Près du green'],
-  ['Bunker fairway', 'Sorti et avancé'], ['Bunker entre-deux', ''], ['Bunker green', ''], ['Approche', 'À 3 m max du drapeau']];
-const PUTT_OBJ = '2 putts maximum';
+const QUAL = { 1: 'Perfect', 2: 'Good', 3: 'Fair', 4: 'Missed' };
+const DEFAULT_CLUBS = [['Drive', 'Far on fairway'], ['Hybrid 4', 'Far on fairway'], ['Hybrid 7', 'Close to green'],
+  ['Fairway bunker', 'Out & advanced'], ['Mid bunker', ''], ['Greenside bunker', ''], ['Approach', '3 m max to flag']];
+const PUTT_OBJ = '2 putts max';
 function clubsOf(pl) { return pl && pl.clubs && pl.clubs.length ? pl.clubs : DEFAULT_CLUBS.map(([name, obj]) => ({ name, obj })); }
 function holeShots(rp, h) { if (!rp.shots) rp.shots = rp.scores.map(() => []); if (!rp.shots[h]) rp.shots[h] = []; return rp.shots[h]; }
 function syncDetailScore(rp, h) {
@@ -557,11 +592,11 @@ function clubStats(shots) {
 }
 function clubTable(rows, title, sub, pid) {
   if (!rows.length) return '';
-  const cells = e => `<span>${esc(e.c)}</span><span>${e.n}</span><span class="q${e.avg == null ? 0 : Math.round(e.avg)}">${e.avg == null ? '—' : f1(e.avg)}</span><span>${e.perfect == null ? '—' : Math.round(e.perfect * 100) + ' %'}</span>`;
+  const cells = e => `<span>${esc(e.c)}</span><span>${e.n}</span><span class="q${e.avg == null ? 0 : Math.round(e.avg)}">${e.avg == null ? '—' : f1(e.avg)}</span><span>${e.perfect == null ? '—' : Math.round(e.perfect * 100) + '%'}</span>`;
   return `<div class="card" style="gap:8px"><div class="between"><span style="font-size:16px;font-weight:700">${title}</span><span class="small">${sub}</span></div>
-    <div class="clubt"><div class="r"><span class="h">Club</span><span class="h">Coups</span><span class="h">Note moy.</span><span class="h">Parfaits</span></div>
+    <div class="clubt"><div class="r"><span class="h">Club</span><span class="h">Shots</span><span class="h">Avg rating</span><span class="h">Perfect</span></div>
     ${rows.map(e => pid ? `<a class="r" href="#/club/${encodeURIComponent(e.c)}?p=${pid}">${cells(e)}</a>` : `<div class="r">${cells(e)}</div>`).join('')}</div>
-    <span class="small">Note : 1 parfait · 2 bien · 3 moins bien · 4 raté.${pid ? ' Touche un club pour sa fiche.' : ''}</span></div>`;
+    <span class="small">Rating: 1 perfect · 2 good · 3 fair · 4 missed.${pid ? ' Tap a club for its details.' : ''}</span></div>`;
 }
 function draftHoles(d) {
   const course = C(d.courseId);
@@ -642,11 +677,11 @@ function seg(action, opts, cur, cols) {
     `<button type="button" class="${String(v) === String(cur) ? 'on' : ''}" data-a="${action}" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>`;
 }
 function tabs(active) {
-  const t = [['#/', 'Jouer', 'flag', 'home'], ['#/historique', 'Historique', 'list', 'hist'], ['#/joueurs', 'Joueurs', 'user', 'players'], ['#/golfs', 'Golfs', 'hill', 'courses'], ['#/stats', 'Stats', 'chart', 'stats']];
+  const t = [['#/', 'Play', 'flag', 'home'], ['#/historique', 'History', 'list', 'hist'], ['#/joueurs', 'Players', 'user', 'players'], ['#/golfs', 'Golfs', 'hill', 'courses'], ['#/stats', 'Stats', 'chart', 'stats']];
   return `<nav class="tabs">${t.map(([h, l, i, k]) => `<a href="${h}" class="${k === active ? 'on' : ''}"${k === active ? ' aria-current="page"' : ''}>${svg(i)}${k === 'home' ? `<span class="fab">${svg('tee', 30)}</span>` : ''}${l}</a>`).join('')}</nav>`;
 }
 function playerSelect(id, cur, action, withAll, extra = '') {
-  return `<select id="${id}" class="inp" data-c="${action}" ${extra}>${withAll ? opt('all', 'Tous les joueurs', cur) : ''}${sortedPlayers().map(p => opt(p.id, p.name, cur)).join('')}</select>`;
+  return `<select id="${id}" class="inp" data-c="${action}" ${extra}>${withAll ? opt('all', 'All players', cur) : ''}${sortedPlayers().map(p => opt(p.id, p.name, cur)).join('')}</select>`;
 }
 function lastBackupTime() {
   const g = DB.settings.gh;
@@ -694,24 +729,24 @@ VIEWS.home = () => {
   if (current) {
     const h = curHole(current);
     cur = `<a href="#/partie/${current.id}" class="card" style="border:2px solid var(--g);color:var(--ink)">
-      <div class="between"><span class="cap" style="color:var(--g)">Partie en cours</span><b style="color:var(--g)">Reprendre →</b></div>
-      <div style="font-size:18px;font-weight:600">${esc(roundTitle(current))} · Trou ${current.holes[h].n}</div>
+      <div class="between"><span class="cap" style="color:var(--g)">Round in progress</span><b style="color:var(--g)">Resume →</b></div>
+      <div style="font-size:18px;font-weight:600">${esc(roundTitle(current))} · Hole ${current.holes[h].n}</div>
       <div class="row" style="flex-wrap:wrap;gap:14px;font-size:15px;color:var(--mut)">${current.players.map(rp => { const st = playerRoundStats(current, rp); return `<span>${esc(pName(rp))} <b style="color:var(--ink)">${st.played ? sgn(st.toPar) : '—'}</b></span>`; }).join('')}</div>
     </a>`;
   }
   return `<main>
     <div class="between">
-      <div><div class="cap">Carnet de golf</div>${hasProfile() ? `<h1>Bonjour ${esc(me.name)}</h1>` : '<button type="button" class="btn sec" style="margin-top:6px;width:auto;padding:0 18px;color:var(--g);border:2px solid var(--g);font-weight:700" data-a="createProfile">Créer mon profil</button>'}</div>
-      <a href="#/sauvegarde" class="iconbtn" aria-label="Sauvegarde">${svg('save')}</a>
+      <div><div class="cap">Golf scorebook</div>${hasProfile() ? `<h1>Hello ${esc(me.name)}</h1>` : '<button type="button" class="btn sec" style="margin-top:6px;width:auto;padding:0 18px;color:var(--g);border:2px solid var(--g);font-weight:700" data-a="createProfile">Create my profile</button>'}</div>
+      <a href="#/sauvegarde" class="iconbtn" aria-label="Backup">${svg('save')}</a>
     </div>
     ${homeD2()}
-    <button type="button" class="btn" data-a="newRound" style="justify-content:space-between;padding:0 20px;font-size:22px">Nouvelle partie <span style="font-size:30px;font-weight:600">+</span></button>
+    <button type="button" class="btn" data-a="newRound" style="justify-content:space-between;padding:0 20px;font-size:22px">New round <span style="font-size:30px;font-weight:600">+</span></button>
     ${cur}
     <div class="col">
-      <div class="between"><span style="font-size:18px;font-weight:700">Dernières parties</span><a href="#/historique" style="font-weight:600">Tout voir</a></div>
-      ${recent.length ? recent.map(r => roundItem(r, 'all')).join('') : '<div class="empty">Aucune partie pour l\'instant.</div>'}
+      <div class="between"><span style="font-size:18px;font-weight:700">Latest rounds</span><a href="#/historique" style="font-weight:600">See all</a></div>
+      ${recent.length ? recent.map(r => roundItem(r, 'all')).join('') : '<div class="empty">No rounds yet.</div>'}
     </div>
-    ${DB.rounds.length && (days == null || days >= 7) ? `<a href="#/sauvegarde" class="banner"><span>${days == null ? 'Aucune sauvegarde pour l\'instant' : 'Dernière sauvegarde : il y a ' + days + ' jours'}</span><b>Sauvegarder</b></a>` : ''}
+    ${DB.rounds.length && (days == null || days >= 7) ? `<a href="#/sauvegarde" class="banner"><span>${days == null ? 'No backup yet' : 'Last backup: ' + days + ' days ago'}</span><b>Back up</b></a>` : ''}
   </main>${tabs('home')}`;
 };
 // Nouveau design : chiffres du joueur 1, record personnel, classement des joueurs
@@ -722,9 +757,9 @@ function homeD2() {
   const s = playerSummary(me.id);
   const kv = (v, l) => `<div class="tile c"><span class="v">${v}</span><span class="l">${l}</span></div>`;
   const b = s.best18;
-  const record = b ? `<a href="#/carte/${b.r.id}" class="gold"><span class="k">Record personnel</span><span class="v">${b.st.gross}</span>
+  const record = b ? `<a href="#/carte/${b.r.id}" class="gold"><span class="k">Personal best</span><span class="v">${b.st.gross}</span>
       <span class="s">${esc(roundTitle(b.r))}</span><span class="s">${dShort(b.r.date)} ${b.r.date.slice(0, 4)}</span>${svg('trophy', 58)}</a>` : '';
-  return `${record}<div class="g3">${kv(s.avg18 == null ? '—' : Math.round(s.avg18), 'Moyenne')}${kv(b ? b.st.gross : '—', 'Meilleur')}${kv(s.idx == null ? '—' : f1(s.idx), 'Index est.')}</div>`;
+  return `${record}<div class="g3">${kv(s.avg18 == null ? '—' : Math.round(s.avg18), 'Average')}${kv(b ? b.st.gross : '—', 'Best')}${kv(s.idx == null ? '—' : f1(s.idx), 'Est. index')}</div>`;
 }
 function roundItem(r, who) {
   const rps = who === 'all' ? r.players : r.players.filter(p => p.playerId === who);
@@ -738,7 +773,7 @@ function roundItem(r, who) {
     <div class="col" style="gap:2px;min-width:0">
       <span class="t">${dShort(r.date)} · ${esc(roundTitle(r))}</span>
       <span class="d">${detail}</span>
-      ${!r.finished ? '<span class="badge ok" style="align-self:flex-start">En cours</span>' : partial ? `<span class="badge warn" style="align-self:flex-start">${partial.st.played} trous sur ${partial.st.total} saisis</span>` : ''}
+      ${!r.finished ? '<span class="badge ok" style="align-self:flex-start">In progress</span>' : partial ? `<span class="badge warn" style="align-self:flex-start">${partial.st.played} of ${partial.st.total} holes entered</span>` : ''}
     </div>
     <span class="sc">${score}</span>
   </a>`;
@@ -756,7 +791,7 @@ function newDraft(past, o = {}) {
   const slots = ids.map(id => { const p = P(id); return { playerId: id, tee: colors.includes(p.tee) ? p.tee : colors[0], sex: p.sex || 'H', picking: false }; });
   return {
     past: !!past, date: todayISO(), golfId, courseId, mode: '18', format: 'brut',
-    slots: slots.length ? slots : [{ playerId: '', tee: 'Jaune', sex: 'H', picking: true }]
+    slots: slots.length ? slots : [{ playerId: '', tee: 'Yellow', sex: 'H', picking: true }]
   };
 }
 // Fiche joueur d'une partie : k = 'd' (nouvelle partie) ou 'x' (joueur ajouté à une partie existante)
@@ -769,19 +804,19 @@ function slotHTML(s, i, k, course, holes, taken) {
   return `<div class="slot">
       <div class="row">
         <span class="num">${i + 1}</span>
-        <select class="inp" aria-label="Joueur ${i + 1}" data-c="slotPlayer" ${at} style="font-weight:700">
-          ${opt('', 'Choisir un joueur…', s.playerId)}
+        <select class="inp" aria-label="Player ${i + 1}" data-c="slotPlayer" ${at} style="font-weight:700">
+          ${opt('', 'Choose a player…', s.playerId)}
           ${DB.players.map(p => opt(p.id, p.name, s.playerId, taken.includes(p.id) && p.id !== s.playerId ? ' disabled' : '')).join('')}
         </select>
-        ${i > 0 ? `<button type="button" class="trash" data-a="slotRemove" ${at} aria-label="Retirer le joueur ${i + 1}">${svg('trash', 20)}</button>` : ''}
+        ${i > 0 ? `<button type="button" class="trash" data-a="slotRemove" ${at} aria-label="Remove player ${i + 1}">${svg('trash', 20)}</button>` : ''}
       </div>
-      ${s.picking ? `<div class="picklist" data-autofocus>${free.length ? free.map(p => `<button type="button" data-a="slotPick" ${at} data-v="${p.id}">${esc(p.name)}</button>`).join('') : '<div class="small" style="padding:12px">Tous les joueurs sont déjà dans la partie. Crée-en un dans l\'onglet Joueurs.</div>'}</div>` : ''}
+      ${s.picking ? `<div class="picklist" data-autofocus>${free.length ? free.map(p => `<button type="button" data-a="slotPick" ${at} data-v="${p.id}">${esc(p.name)}</button>`).join('') : '<div class="small" style="padding:12px">All players are already in the round. Create one in the Players tab.</div>'}</div>` : ''}
       ${pl ? `<div class="row" style="flex-wrap:wrap;gap:8px">
-        <select class="tag" aria-label="Repère de départ" data-c="slotTee" ${at} style="background-color:${TEE_BG[s.tee] || '#F1F3EF'}${s.tee === 'Blanc' ? ';box-shadow:inset 0 0 0 1px #C9D0C8' : ''}">${tees.map(t => opt(t, t, s.tee)).join('')}</select>
-        <select class="tag" aria-label="Valeurs homme ou femme" data-c="slotSex" ${at}>${opt('H', 'Homme', s.sex)}${opt('F', 'Femme', s.sex)}</select>
+        <select class="tag" aria-label="Tee" data-c="slotTee" ${at} style="background-color:${TEE_BG[s.tee] || '#F1F3EF'}${s.tee === 'Blanc' ? ';box-shadow:inset 0 0 0 1px #C9D0C8' : ''}">${tees.map(t => opt(t, t, s.tee)).join('')}</select>
+        <select class="tag" aria-label="Men's or women's ratings" data-c="slotSex" ${at}>${opt('H', 'Men', s.sex)}${opt('F', 'Women', s.sex)}</select>
       </div>
       <span class="info">${esc(slotInfo(course, s, holes))}</span>` : ''}
-      ${k === 'x' && pl ? '<button type="button" class="btn" style="min-height:48px;font-size:17px;border-radius:12px" data-a="addConfirm">Ajouter à la partie</button>' : ''}
+      ${k === 'x' && pl ? '<button type="button" class="btn" style="min-height:48px;font-size:17px;border-radius:12px" data-a="addConfirm">Add to round</button>' : ''}
     </div>`;
 }
 // Ajout d'un joueur à une partie déjà créée (saisie ou correction)
@@ -789,7 +824,7 @@ function addSlotBlock(r) {
   if (ui.addSlot && ui.addSlot.roundId === r.id) {
     return slotHTML(ui.addSlot, r.players.length, 'x', C(r.courseId), r.holes, r.players.map(p => p.playerId));
   }
-  return r.players.length < 4 ? '<button type="button" class="addslot" data-a="addSlot" aria-label="Ajouter un joueur à la partie">+</button>' : '';
+  return r.players.length < 4 ? '<button type="button" class="addslot" data-a="addSlot" aria-label="Add a player to the round">+</button>' : '';
 }
 VIEWS.nouvelle = (rt) => {
   if (!ui.draft) ui.draft = newDraft(rt.params.get('passee') === '1');
@@ -800,36 +835,36 @@ VIEWS.nouvelle = (rt) => {
   const slots = d.slots.map((s, i) => slotHTML(s, i, 'd', course, holes, taken)).join('');
   const nine = course && course.holes === 9;
   return `<main>
-    <div class="between"><h1>${d.past ? 'Partie passée' : 'Nouvelle partie'}</h1><button type="button" class="link" data-a="cancelDraft">Annuler</button></div>
+    <div class="between"><h1>${d.past ? 'Past round' : 'New round'}</h1><button type="button" class="link" data-a="cancelDraft">Cancel</button></div>
     ${d.past ? `<div class="field"><label class="lbl" for="d-date">Date</label><input id="d-date" type="date" class="inp" value="${esc(d.date)}" data-c="draftDate"></div>` : ''}
     <div class="field">
       <label class="lbl" for="d-golf">Golf</label>
       <select id="d-golf" class="inp" data-c="draftGolf">
         ${byPlays(DB.golfs, 'golfId').map(g => opt(g.id, g.name, d.golfId)).join('')}
-        ${opt('', 'Sans golf (saisie libre)', d.golfId)}
-        ${opt('__new', '+ Nouveau golf…', '')}
+        ${opt('', 'No golf (free entry)', d.golfId)}
+        ${opt('__new', '+ New golf…', '')}
       </select>
-      ${!d.golfId ? '<span class="small">Sans golf, tu indiques le par à chaque trou (4 par défaut).</span>' : ''}
+      ${!d.golfId ? '<span class="small">Without a golf, you enter the par on each hole (4 by default).</span>' : ''}
     </div>
     ${d.golfId ? `<div class="field">
-      <label class="lbl" for="d-course">Parcours</label>
+      <label class="lbl" for="d-course">Course</label>
       <select id="d-course" class="inp" data-c="draftCourse">
-        ${byPlays(coursesOf(d.golfId), 'courseId').map(c => opt(c.id, c.name + ' — ' + c.holes + ' trous, ' + parTxt(c), d.courseId)).join('')}
-        ${course ? '' : opt('', 'Choisir un parcours…', '')}
-        ${opt('__new', '+ Nouveau parcours…', '')}
+        ${byPlays(coursesOf(d.golfId), 'courseId').map(c => opt(c.id, c.name + ' — ' + c.holes + ' holes, ' + parTxt(c), d.courseId)).join('')}
+        ${course ? '' : opt('', 'Choose a course…', '')}
+        ${opt('__new', '+ New course…', '')}
       </select>
     </div>` : ''}
-    <div class="field"><span class="lbl">Trous joués</span>
-      ${nine ? '<div class="seg" style="grid-template-columns:1fr"><button type="button" class="on">9 trous</button></div>' : seg('draftMode', [['9a', '9 aller'], ['9r', '9 retour'], ['18', '18 trous']], d.mode)}
+    <div class="field"><span class="lbl">Holes played</span>
+      ${nine ? '<div class="seg" style="grid-template-columns:1fr"><button type="button" class="on">9 holes</button></div>' : seg('draftMode', [['9a', 'Front 9'], ['9r', 'Back 9'], ['18', '18 holes']], d.mode)}
     </div>
-    <div class="field"><span class="lbl">Comptage</span>${seg('draftFormat', [['brut', 'Coups (brut)'], ['stbl', 'Stableford']], d.format)}</div>
+    <div class="field"><span class="lbl">Scoring</span>${seg('draftFormat', [['brut', 'Stroke play'], ['stbl', 'Stableford']], d.format)}</div>
     <div class="col">
-      <span class="lbl">Joueurs</span>
+      <span class="lbl">Players</span>
       ${slots}
-      ${d.slots.length < 4 ? `<button type="button" class="addslot" data-a="slotAdd" aria-label="Ajouter un joueur">+</button>` : '<span class="small">4 joueurs maximum par partie.</span>'}
+      ${d.slots.length < 4 ? `<button type="button" class="addslot" data-a="slotAdd" aria-label="Add a player">+</button>` : '<span class="small">4 players maximum per round.</span>'}
     </div>
   </main>
-  <div class="foot"><button type="button" class="btn" data-a="startRound"${d.slots.some(s => s.playerId) ? '' : ' disabled'}>${d.past ? 'Créer et remplir la carte' : 'Commencer · trou ' + holes[0].n}</button></div>`;
+  <div class="foot"><button type="button" class="btn" data-a="startRound"${d.slots.some(s => s.playerId) ? '' : ' disabled'}>${d.past ? 'Create and fill in the card' : 'Start · hole ' + holes[0].n}</button></div>`;
 };
 
 /* ---------- Saisie trou par trou ---------- */
@@ -838,7 +873,7 @@ function curHole(r) {
   const i = r.holes.findIndex((_, k) => r.players.some(p => p.scores[k] == null));
   return i < 0 ? r.holes.length - 1 : i;
 }
-const TERMS = { '-3': 'Albatros', '-2': 'Eagle', '-1': 'Birdie', '0': 'Par', '1': 'Bogey', '2': 'Double bogey', '3': 'Triple bogey' };
+const TERMS = { '-3': 'Albatross', '-2': 'Eagle', '-1': 'Birdie', '0': 'Par', '1': 'Bogey', '2': 'Double bogey', '3': 'Triple bogey' };
 VIEWS.partie = (rt) => {
   const r = R(rt.id);
   if (!r) return notFound();
@@ -847,53 +882,53 @@ VIEWS.partie = (rt) => {
   const dots = r.holes.map((_, i) => {
     const n = r.players.filter(p => p.scores[i] != null).length;
     const cls = i === h ? 'cur' : n === r.players.length ? 'done' : n ? 'part' : '';
-    return `<button type="button" class="${cls}" data-a="goHole" data-i="${i}" aria-label="Aller au trou ${r.holes[i].n}"></button>`;
+    return `<button type="button" class="${cls}" data-a="goHole" data-i="${i}" aria-label="Go to hole ${r.holes[i].n}"></button>`;
   }).join('');
   const cards = r.players.map((rp, pi) => {
     const st = playerRoundStats(r, rp);
     const noPar = hole.par == null;
     const v = rp.scores[h], set = v != null, shown = set ? v : (noPar ? '–' : hole.par);
     const d = noPar ? null : shown - hole.par;
-    const label = noPar ? (set ? 'Par à indiquer' : 'Indiquer d\'abord le par') : set ? (TERMS[String(d)] || sgn(d)) : 'Touche le chiffre = par';
+    const label = noPar ? (set ? 'Par to enter' : 'Enter the par first') : set ? (TERMS[String(d)] || sgn(d)) : 'Tap the number = par';
     const dis = noPar ? ' disabled' : '';
-    let hcp = 'Sans index : coups bruts seulement';
-    if (noPar) hcp = 'Indiquer d\'abord le par du trou';
+    let hcp = 'No index: gross strokes only';
+    if (noPar) hcp = 'Enter the hole\'s par first';
     else if (st.recv) {
       const rc = st.recv[h], net = shown - rc, pts = Math.max(0, 2 + hole.par - net);
-      hcp = `Reçoit ${rc} coup${rc > 1 ? 's' : ''} ici · net ${net} · ${pts} pt${pts > 1 ? 's' : ''}` + (hole.si == null ? ' (≈)' : '');
+      hcp = `Receives ${rc} stroke${rc > 1 ? 's' : ''} here · net ${net} · ${pts} pt${pts > 1 ? 's' : ''}` + (hole.si == null ? ' (≈)' : '');
     }
     if (rp.detail) return detailCard(r, h, hole, rp, pi, st, shown, label, dis, hcp);
     return `<div class="pcard">
       <div class="between"><span style="font-size:18px;font-weight:700">${esc(pName(rp))}</span>
         <span style="font-size:14px;color:var(--mut)">Total <b style="color:var(--ink)">${st.gross}</b> · <b style="color:var(--ink)">${st.played ? sgn(st.toPar) : '—'}</b>${r.format === 'stbl' && st.hasHcp ? ` · <b style="color:var(--ink)">${st.pts} pts</b>` : ''}</span></div>
       <div class="between">
-        <button type="button" class="step" data-a="stroke" data-p="${pi}" data-d="-1" aria-label="Retirer un coup à ${esc(pName(rp))}"${dis}>−</button>
-        <button type="button" class="score" data-a="strokePar" data-p="${pi}" aria-label="Score de ${esc(pName(rp))} : ${shown}"${dis}><span class="n${set ? '' : ' unset'}">${shown}</span><span class="t">${label}</span></button>
-        <button type="button" class="step plus" data-a="stroke" data-p="${pi}" data-d="1" aria-label="Ajouter un coup à ${esc(pName(rp))}"${dis}>+</button>
+        <button type="button" class="step" data-a="stroke" data-p="${pi}" data-d="-1" aria-label="Remove a stroke from ${esc(pName(rp))}"${dis}>−</button>
+        <button type="button" class="score" data-a="strokePar" data-p="${pi}" aria-label="Score of ${esc(pName(rp))}: ${shown}"${dis}><span class="n${set ? '' : ' unset'}">${shown}</span><span class="t">${label}</span></button>
+        <button type="button" class="step plus" data-a="stroke" data-p="${pi}" data-d="1" aria-label="Add a stroke for ${esc(pName(rp))}"${dis}>+</button>
       </div>
-      ${ui.showPutts ? `<div class="mini">Putts <button type="button" data-a="putt" data-p="${pi}" data-d="-1" aria-label="Retirer un putt">−</button><b style="min-width:20px;text-align:center;color:var(--ink);font-size:18px">${rp.putts[h] == null ? '–' : rp.putts[h]}</b><button type="button" data-a="putt" data-p="${pi}" data-d="1" aria-label="Ajouter un putt">+</button></div>` : ''}
-      <div class="between"><span class="small">${hcp}</span><button type="button" class="link" style="font-size:14px;min-height:32px" data-a="detailToggle" data-p="${pi}">Coup par coup</button></div>
+      ${ui.showPutts ? `<div class="mini">Putts <button type="button" data-a="putt" data-p="${pi}" data-d="-1" aria-label="Remove a putt">−</button><b style="min-width:20px;text-align:center;color:var(--ink);font-size:18px">${rp.putts[h] == null ? '–' : rp.putts[h]}</b><button type="button" data-a="putt" data-p="${pi}" data-d="1" aria-label="Add a putt">+</button></div>` : ''}
+      <div class="between"><span class="small">${hcp}</span><button type="button" class="link" style="font-size:14px;min-height:32px" data-a="detailToggle" data-p="${pi}">Shot by shot</button></div>
     </div>`;
   }).join('');
-  const sub = [hole.si != null ? 'Index du trou ' + hole.si : '', hole.m ? hole.m + ' m' : ''].filter(Boolean).join(' · ');
+  const sub = [hole.si != null ? 'Stroke index ' + hole.si : '', hole.m ? hole.m + ' m' : ''].filter(Boolean).join(' · ');
   return `<main style="gap:12px">
-    <div class="between"><a href="#/" class="link">Pause</a><span style="font-size:15px;font-weight:600;color:var(--mut);text-align:center">${esc(roundTitle(r))}</span><a href="#/carte/${r.id}" class="link" style="font-weight:700">Carte</a></div>
+    <div class="between"><a href="#/" class="link">Pause</a><span style="font-size:15px;font-weight:600;color:var(--mut);text-align:center">${esc(roundTitle(r))}</span><a href="#/carte/${r.id}" class="link" style="font-weight:700">Card</a></div>
     <div class="dots" style="grid-template-columns:repeat(${r.holes.length},minmax(0,1fr))">${dots}</div>
     <div class="between">
-      <button type="button" class="navbtn" data-a="goHole" data-i="${h - 1}" aria-label="Trou précédent"${h === 0 ? ' disabled' : ''}>‹</button>
-      <div style="display:flex;flex-direction:column;align-items:center"><span class="cond" style="font-size:44px;line-height:1">Trou ${hole.n}</span><span class="small">${sub || '&nbsp;'}</span></div>
-      <button type="button" class="navbtn" data-a="goHole" data-i="${h + 1}" aria-label="Trou suivant"${last ? ' disabled' : ''}>›</button>
+      <button type="button" class="navbtn" data-a="goHole" data-i="${h - 1}" aria-label="Previous hole"${h === 0 ? ' disabled' : ''}>‹</button>
+      <div style="display:flex;flex-direction:column;align-items:center"><span class="cond" style="font-size:44px;line-height:1">Hole ${hole.n}</span><span class="small">${sub || '&nbsp;'}</span></div>
+      <button type="button" class="navbtn" data-a="goHole" data-i="${h + 1}" aria-label="Next hole"${last ? ' disabled' : ''}>›</button>
     </div>
     ${hole.par == null || ui.parEdit === r.id + ':' + h
-      ? `<div class="col" style="gap:6px"><span class="lbl">${hole.par == null ? 'Indiquer le par du trou' + (course ? ' (enregistré sur la fiche du parcours)' : '') : 'Nouveau par du trou'}</span>${seg('setPar', [[3, '3'], [4, '4'], [5, '5'], [6, '6'], [7, '7']], hole.par)}</div>`
-      : `<div class="between"><span style="font-size:18px;font-weight:700">Par ${hole.par}${course ? ' <button type="button" class="link" style="font-size:15px;min-height:36px;margin-left:8px" data-a="parModify">Modifier</button>' : ''}</span>
+      ? `<div class="col" style="gap:6px"><span class="lbl">${hole.par == null ? 'Enter the hole\'s par' + (course ? ' (saved on the course)' : '') : 'New par for this hole'}</span>${seg('setPar', [[3, '3'], [4, '4'], [5, '5'], [6, '6'], [7, '7']], hole.par)}</div>`
+      : `<div class="between"><span style="font-size:18px;font-weight:700">Par ${hole.par}${course ? ' <button type="button" class="link" style="font-size:15px;min-height:36px;margin-left:8px" data-a="parModify">Change</button>' : ''}</span>
           <button type="button" class="pill${ui.showPutts ? ' on' : ''}" data-a="togglePutts" aria-pressed="${ui.showPutts}">Putts</button></div>`}
     ${cards}
     ${addSlotBlock(r)}
   </main>
   <div class="foot">${last
-    ? '<button type="button" class="btn or" data-a="finishRound">Terminer la partie ✓</button>'
-    : '<button type="button" class="btn" data-a="goHole" data-i="' + (h + 1) + '">Trou suivant →</button>'}</div>`;
+    ? '<button type="button" class="btn or" data-a="finishRound">Finish round ✓</button>'
+    : '<button type="button" class="btn" data-a="goHole" data-i="' + (h + 1) + '">Next hole →</button>'}</div>`;
 };
 
 function detailCard(r, h, hole, rp, pi, st, shown, label, dis, hcp) {
@@ -901,34 +936,34 @@ function detailCard(r, h, hole, rp, pi, st, shown, label, dis, hcp) {
   const sel = ui.selShot && ui.selShot.key === key && ui.selShot.i < sh.length ? ui.selShot.i : sh.length - 1;
   const clubs = clubsOf(P(rp.playerId)), cur = sh[sel];
   const obj = cur && !cur.pen ? (clubs.find(c => c.name === cur.c) || {}).obj : '';
-  const chips = sh.map((x, i) => `<button type="button" class="chip q${x.pen ? 'p' : x.q || 0}${i === sel ? ' on' : ''}" data-a="shotSel" data-p="${pi}" data-i="${i}" aria-label="Coup ${i + 1} : ${esc(x.c)}${x.q ? ', ' + QUAL[x.q] : ''}"><b>${i + 1}</b>${esc(x.c)}${x.pen ? '' : `<i>${x.q || '?'}</i>`}</button>`).join('');
+  const chips = sh.map((x, i) => `<button type="button" class="chip q${x.pen ? 'p' : x.q || 0}${i === sel ? ' on' : ''}" data-a="shotSel" data-p="${pi}" data-i="${i}" aria-label="Shot ${i + 1}: ${esc(x.c)}${x.q ? ', ' + QUAL[x.q] : ''}"><b>${i + 1}</b>${esc(x.c)}${x.pen ? '' : `<i>${x.q || '?'}</i>`}</button>`).join('');
   const quality = cur && !cur.pen ? `<div class="qrow">${[1, 2, 3, 4].map(v => `<button type="button" class="qb q${v}${cur.q === v ? ' on' : ''}" data-a="shotQ" data-p="${pi}" data-v="${v}"><b>${v}</b>${QUAL[v]}</button>`).join('')}</div>` : '';
   return `<div class="pcard">
       <div class="between"><span style="font-size:18px;font-weight:700">${esc(pName(rp))}</span>
         <span style="font-size:14px;color:var(--mut)">Total <b style="color:var(--ink)">${st.gross}</b> · <b style="color:var(--ink)">${st.played ? sgn(st.toPar) : '—'}</b>${r.format === 'stbl' && st.hasHcp ? ` · <b style="color:var(--ink)">${st.pts} pts</b>` : ''}</span></div>
       <div class="between" style="align-items:flex-end">
-        <div class="col" style="gap:2px"><span class="lbl">Coups du trou</span><div class="chips">${chips || '<span class="small">Touche un club pour noter le 1er coup.</span>'}</div></div>
+        <div class="col" style="gap:2px"><span class="lbl">Shots on this hole</span><div class="chips">${chips || '<span class="small">Tap a club to record the 1st shot.</span>'}</div></div>
         <div class="score sm"><span class="n${rp.scores[h] == null ? ' unset' : ''}">${shown}</span><span class="t">${label}</span></div>
       </div>
-      ${cur ? `<div class="between" style="gap:8px"><span class="small">${cur.pen ? 'Pénalité : un coup, sans note.' : 'Coup ' + (sel + 1) + ' · ' + esc(cur.c) + (obj ? ' · objectif : ' + esc(obj) : '')}</span>
-        <button type="button" class="link danger" style="font-size:14px;min-height:32px" data-a="shotDel" data-p="${pi}">Retirer</button></div>` : ''}
+      ${cur ? `<div class="between" style="gap:8px"><span class="small">${cur.pen ? 'Penalty: one stroke, no rating.' : 'Shot ' + (sel + 1) + ' · ' + esc(cur.c) + (obj ? ' · target: ' + esc(obj) : '')}</span>
+        <button type="button" class="link danger" style="font-size:14px;min-height:32px" data-a="shotDel" data-p="${pi}">Remove</button></div>` : ''}
       ${quality}
       <div class="clubs">${clubs.map((c, ci) => `<button type="button" class="club" data-a="shotAdd" data-p="${pi}" data-c="${ci}"${dis}>${esc(c.name)}</button>`).join('')}
-        <button type="button" class="club pen" data-a="shotAdd" data-p="${pi}" data-c="pen"${dis}>Pénalité</button></div>
-      <div class="between"><div class="mini">Putts <button type="button" data-a="putt" data-p="${pi}" data-d="-1" aria-label="Retirer un putt"${dis}>−</button><b style="min-width:20px;text-align:center;color:var(--ink);font-size:18px">${rp.putts[h] == null ? '–' : rp.putts[h]}</b><button type="button" data-a="putt" data-p="${pi}" data-d="1" aria-label="Ajouter un putt"${dis}>+</button></div>
-        <span class="small">objectif : ${PUTT_OBJ}</span></div>
-      <div class="between"><span class="small">${hcp}</span><button type="button" class="link" style="font-size:14px;min-height:32px" data-a="detailToggle" data-p="${pi}">Saisie simple</button></div>
+        <button type="button" class="club pen" data-a="shotAdd" data-p="${pi}" data-c="pen"${dis}>Penalty</button></div>
+      <div class="between"><div class="mini">Putts <button type="button" data-a="putt" data-p="${pi}" data-d="-1" aria-label="Remove a putt"${dis}>−</button><b style="min-width:20px;text-align:center;color:var(--ink);font-size:18px">${rp.putts[h] == null ? '–' : rp.putts[h]}</b><button type="button" data-a="putt" data-p="${pi}" data-d="1" aria-label="Add a putt"${dis}>+</button></div>
+        <span class="small">target: ${PUTT_OBJ}</span></div>
+      <div class="between"><span class="small">${hcp}</span><button type="button" class="link" style="font-size:14px;min-height:32px" data-a="detailToggle" data-p="${pi}">Simple entry</button></div>
     </div>`;
 }
 
 /* ---------- Carte de score ---------- */
 function syncBadge() {
   const g = DB.settings.gh;
-  if (!ghReady()) return '<span class="badge ok">✓ Enregistré</span>';
-  if (ui.sync === 'pending') return '<span class="badge warn">Synchronisation…</span>';
-  if (ui.sync === 'error' || g.lastError) return '<a href="#/sauvegarde" class="badge err">⚠ Non sauvegardé</a>';
-  if (g.lastSyncChange >= DB.meta.changedAt) return '<span class="badge ok">✓ Sauvegardé</span>';
-  return `<span class="badge warn">${DB.settings.gh.auto ? 'À sauvegarder' : 'Sauvegarde auto coupée'}</span>`;
+  if (!ghReady()) return '<span class="badge ok">✓ Saved on this phone</span>';
+  if (ui.sync === 'pending') return '<span class="badge warn">Syncing…</span>';
+  if (ui.sync === 'error' || g.lastError) return '<a href="#/sauvegarde" class="badge err">⚠ Not backed up</a>';
+  if (g.lastSyncChange >= DB.meta.changedAt) return '<span class="badge ok">✓ Backed up</span>';
+  return `<span class="badge warn">${DB.settings.gh.auto ? 'To back up' : 'Auto backup off'}</span>`;
 }
 VIEWS.carte = (rt) => {
   const r = R(rt.id);
@@ -938,9 +973,9 @@ VIEWS.carte = (rt) => {
   for (let i = 0; i < r.holes.length; i += 9) chunks.push(r.holes.slice(i, i + 9).map((h, k) => ({ h, i: i + k })));
   const cols = `grid-template-columns:58px repeat(${chunks[0].length + 1},minmax(0,1fr))`;
   const tables = chunks.map((ch, ci) => {
-    const lab = chunks.length > 1 ? (ci === 0 ? 'All' : 'Ret') : 'Tot';
+    const lab = chunks.length > 1 ? (ci === 0 ? 'Out' : 'In') : 'Tot';
     const rows = [
-      `<div class="sc-row h" style="${cols}"><span class="lb">Trou</span>${ch.map(x => `<span class="c">${x.h.n}</span>`).join('')}<span class="c">${lab}</span></div>`,
+      `<div class="sc-row h" style="${cols}"><span class="lb">Hole</span>${ch.map(x => `<span class="c">${x.h.n}</span>`).join('')}<span class="c">${lab}</span></div>`,
       `<div class="sc-row h" style="${cols}"><span class="lb">Par</span>${ch.map(x => `<span class="c">${x.h.par ?? '–'}</span>`).join('')}<span class="c">${ch.some(x => x.h.par == null) ? '–' : sum(ch.map(x => x.h.par))}</span></div>`
     ];
     stats.forEach(({ rp }) => {
@@ -957,35 +992,35 @@ VIEWS.carte = (rt) => {
   const sums = stats.map(({ rp, st }) => `<div class="tile" style="padding:8px 10px">
       <span style="font-size:16px;font-weight:700">${esc(pName(rp))}</span>
       <div class="row" style="gap:6px;align-items:baseline"><span class="v">${st.played ? st.gross : '—'}</span><span style="font-size:15px;font-weight:600;color:var(--mut)">${st.played ? sgn(st.toPar) : ''}</span></div>
-      ${!st.complete ? `<span class="s">${st.played}/${st.total} trous</span>` : ''}
-      ${st.played ? `<span class="s">${sgn(st.toPar)} · ${(st.toPar / st.played >= 0 ? '+' : '') + f1(st.toPar / st.played)} / trou</span>` : ''}
-      <span class="s">${st.hasHcp ? 'Net ' + st.net : 'Sans index'}</span>
-      <span class="s">${st.hasHcp ? st.pts + ' pts Stbl' : 'brut seul'}</span>
-      ${st.diff != null ? `<span class="s">Diff. ${f1(st.diff)}${st.diff9 != null ? ' (éq. 18 t.)' : ''}</span>` : ''}
+      ${!st.complete ? `<span class="s">${st.played}/${st.total} holes</span>` : ''}
+      ${st.played ? `<span class="s">${sgn(st.toPar)} · ${(st.toPar / st.played >= 0 ? '+' : '') + f1(st.toPar / st.played)} / hole</span>` : ''}
+      <span class="s">${st.hasHcp ? 'Net ' + st.net : 'No index'}</span>
+      <span class="s">${st.hasHcp ? st.pts + ' pts Stbl' : 'gross only'}</span>
+      ${st.diff != null ? `<span class="s">Diff. ${f1(st.diff)}${st.diff9 != null ? ' (18-hole eq.)' : ''}</span>` : ''}
     </div>`).join('');
   const idxRows = stats.map(({ rp, st }, pi) => {
     const on = rp.countsForIndex !== false;
     return `<div class="between" style="min-height:48px;border-top:1px solid var(--line2)">
       <span style="font-size:16px;font-weight:600">${esc(pName(rp))}</span>
       ${st.diff != null
-        ? `<button type="button" class="switch${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(pName(rp))} : compte pour l'index" data-a="toggleIndex" data-p="${pi}"><span></span></button>`
-        : `<span class="small" style="text-align:right">Ne compte pas : ${st.noDiff}</span>`}
+        ? `<button type="button" class="switch${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(pName(rp))}: counts for index" data-a="toggleIndex" data-p="${pi}"><span></span></button>`
+        : `<span class="small" style="text-align:right">Does not count: ${st.noDiff}</span>`}
     </div>`;
   }).join('');
   const p0 = r.players[0];
   return `<main style="gap:12px">
-    <div class="between">${r.finished ? '<a href="#/" class="link" style="white-space:nowrap;flex-shrink:0">← Accueil</a>' : `<a href="#/partie/${r.id}" class="link" style="white-space:nowrap;flex-shrink:0">← Saisie</a>`}<span class="small" style="text-align:right">${esc(roundTitle(r))}${p0 && r.courseId ? ' · ' + esc(p0.tee.toLowerCase()) : ''} · ${dLong(r.date)}</span></div>
-    <div class="between"><h1>Carte de score</h1>${r.finished ? syncBadge() : '<span class="badge warn">En cours</span>'}</div>
+    <div class="between">${r.finished ? '<a href="#/" class="link" style="white-space:nowrap;flex-shrink:0">← Home</a>' : `<a href="#/partie/${r.id}" class="link" style="white-space:nowrap;flex-shrink:0">← Entry</a>`}<span class="small" style="text-align:right">${esc(roundTitle(r))}${p0 && r.courseId ? ' · ' + esc(p0.tee.toLowerCase()) : ''} · ${dLong(r.date)}</span></div>
+    <div class="between"><h1>Scorecard</h1>${r.finished ? syncBadge() : '<span class="badge warn">In progress</span>'}</div>
     ${tables}
-    <div class="legend"><span class="row" style="gap:4px"><span class="sw" style="border:2px solid var(--g);border-radius:6px"></span>sous le par</span><span class="row" style="gap:4px"><span class="sw" style="background:#FBE3D3"></span>double bogey ou plus</span></div>
+    <div class="legend"><span class="row" style="gap:4px"><span class="sw" style="border:2px solid var(--g);border-radius:6px"></span>under par</span><span class="row" style="gap:4px"><span class="sw" style="background:#FBE3D3"></span>double bogey or worse</span></div>
     <div style="display:grid;grid-template-columns:repeat(${n === 4 ? 2 : Math.min(n, 3)},minmax(0,1fr));gap:8px">${sums}</div>
-    ${r.finished ? `<div class="card" style="gap:0;padding:10px 14px 4px"><span class="cap" style="padding-bottom:6px">Compte pour l'index</span>${idxRows}</div>` : ''}
-    ${r.format === 'stbl' ? '<span class="small">Partie en Stableford.</span>' : ''}
-    ${r.players.filter(rp => rp.shots && rp.shots.some(x => x && x.length)).map(rp => clubTable(clubStats(rp.shots.flat()), 'Coups par club · ' + esc(pName(rp)), 'cette partie')).join('')}
-    <div class="field"><label class="lbl" for="r-notes">Notes (conditions, leçons, 2e balle…)</label><textarea id="r-notes" class="inp" rows="3" style="min-height:84px;padding-top:10px" data-c="roundNotes">${esc(r.notes || '')}</textarea></div>
+    ${r.finished ? `<div class="card" style="gap:0;padding:10px 14px 4px"><span class="cap" style="padding-bottom:6px">Counts for index</span>${idxRows}</div>` : ''}
+    ${r.format === 'stbl' ? '<span class="small">Stableford round.</span>' : ''}
+    ${r.players.filter(rp => rp.shots && rp.shots.some(x => x && x.length)).map(rp => clubTable(clubStats(rp.shots.flat()), 'Shots by club · ' + esc(pName(rp)), 'this round')).join('')}
+    <div class="field"><label class="lbl" for="r-notes">Notes (conditions, lessons, 2nd ball…)</label><textarea id="r-notes" class="inp" rows="3" style="min-height:84px;padding-top:10px" data-c="roundNotes">${esc(r.notes || '')}</textarea></div>
   </main>
-  <div class="foot">${r.finished ? `<a href="#/corriger/${r.id}" class="btn">Corriger</a>` : `<a href="#/partie/${r.id}" class="btn">Reprendre la partie</a>
-    <button type="button" class="link danger" style="align-self:center" data-a="deleteRound">Supprimer cette partie</button>`}</div>`;
+  <div class="foot">${r.finished ? `<a href="#/corriger/${r.id}" class="btn">Edit</a>` : `<a href="#/partie/${r.id}" class="btn">Resume round</a>
+    <button type="button" class="link danger" style="align-self:center" data-a="deleteRound">Delete this round</button>`}</div>`;
 };
 
 /* ---------- Historique ---------- */
@@ -1003,9 +1038,9 @@ VIEWS.historique = () => {
     g.items.push(r);
   });
   return `<main>
-    <div class="between"><h1>Historique</h1><button type="button" class="btn" style="width:auto;min-height:44px;font-size:15px;border-radius:12px;padding:0 14px" data-a="newPast">+ Partie passée</button></div>
-    <div class="row"><label class="lbl" for="h-who">Joueur</label>${playerSelect('h-who', who, 'histWho', true)}</div>
-    ${groups.length ? groups.map(g => `<div class="col"><span class="cap">${g.k}</span>${g.items.map(r => roundItem(r, who)).join('')}</div>`).join('') : '<div class="empty">Aucune partie.</div>'}
+    <div class="between"><h1>History</h1><button type="button" class="btn" style="width:auto;min-height:44px;font-size:15px;border-radius:12px;padding:0 14px" data-a="newPast">+ Past round</button></div>
+    <div class="row"><label class="lbl" for="h-who">Player</label>${playerSelect('h-who', who, 'histWho', true)}</div>
+    ${groups.length ? groups.map(g => `<div class="col"><span class="cap">${g.k}</span>${g.items.map(r => roundItem(r, who)).join('')}</div>`).join('') : '<div class="empty">No rounds.</div>'}
   </main>${tabs('hist')}`;
 };
 
@@ -1021,31 +1056,31 @@ VIEWS.corriger = (rt) => {
   const fixedPar = !!C(r.courseId);   // parcours enregistré : le par se change sur sa fiche, pour toutes ses parties
   const rows = r.holes.map((h, i) => `<div class="et-row">
       <span style="font-size:16px;font-weight:700">${h.n}</span>
-      ${fixedPar ? `<span class="cell par" style="line-height:34px;color:var(--mut)" aria-label="Par du trou ${h.n}">${h.par ?? '–'}</span>` : `<input class="cell par" inputmode="numeric" pattern="[0-9]*" aria-label="Par du trou ${h.n}" placeholder="–" value="${h.par ?? ''}" data-c="ePar" data-i="${i}">`}
-      <input class="cell${rp.scores[i] == null ? ' empty' : ''}" inputmode="numeric" pattern="[0-9]*" aria-label="Coups au trou ${h.n}" placeholder="–" value="${rp.scores[i] ?? ''}" data-c="eScore" data-i="${i}" style="font-weight:700">
-      <input class="cell" inputmode="numeric" pattern="[0-9]*" aria-label="Putts au trou ${h.n}" placeholder="–" value="${rp.putts[i] ?? ''}" data-c="ePutt" data-i="${i}" style="color:var(--mut);font-weight:500">
+      ${fixedPar ? `<span class="cell par" style="line-height:34px;color:var(--mut)" aria-label="Par of hole ${h.n}">${h.par ?? '–'}</span>` : `<input class="cell par" inputmode="numeric" pattern="[0-9]*" aria-label="Par of hole ${h.n}" placeholder="–" value="${h.par ?? ''}" data-c="ePar" data-i="${i}">`}
+      <input class="cell${rp.scores[i] == null ? ' empty' : ''}" inputmode="numeric" pattern="[0-9]*" aria-label="Strokes on hole ${h.n}" placeholder="–" value="${rp.scores[i] ?? ''}" data-c="eScore" data-i="${i}" style="font-weight:700">
+      <input class="cell" inputmode="numeric" pattern="[0-9]*" aria-label="Putts on hole ${h.n}" placeholder="–" value="${rp.putts[i] ?? ''}" data-c="ePutt" data-i="${i}" style="color:var(--mut);font-weight:500">
     </div>`).join('');
   return `<main style="gap:12px">
-    <div class="between"><button type="button" class="link" data-a="editBack">← Annuler</button><button type="button" class="link danger" data-a="deleteRound">Supprimer</button></div>
+    <div class="between"><button type="button" class="link" data-a="editBack">← Cancel</button><button type="button" class="link danger" data-a="deleteRound">Delete</button></div>
     <div class="col" style="gap:10px">
       <div class="field"><label class="lbl" for="e-date">Date</label><input id="e-date" type="date" class="inp" value="${esc(r.date)}" data-c="eDate"></div>
-      <div class="field"><label class="lbl" for="e-course">Golf · parcours</label><select id="e-course" class="inp" data-c="eCourse">
-        ${DB.courses.map(c => opt(c.id, ((G(c.golfId) || {}).name || '') + ' · ' + c.name, r.courseId)).join('')}${opt('', 'Sans golf', r.courseId || '')}</select></div>
+      <div class="field"><label class="lbl" for="e-course">Golf · course</label><select id="e-course" class="inp" data-c="eCourse">
+        ${DB.courses.map(c => opt(c.id, ((G(c.golfId) || {}).name || '') + ' · ' + c.name, r.courseId)).join('')}${opt('', 'No golf', r.courseId || '')}</select></div>
     </div>
     <div class="row" style="flex-wrap:wrap;gap:8px">
       ${r.players.map((p, i) => `<button type="button" class="pill${i === e.who ? ' on' : ''}" data-a="editWho" data-i="${i}">${esc(pName(p))}</button>`).join('')}
-      <span style="flex:1"></span><span class="small">${r.holes.length} trous</span>
+      <span style="flex:1"></span><span class="small">${r.holes.length} holes</span>
     </div>
     ${addSlotBlock(r)}
     <div class="card" style="padding:4px 12px;gap:0">
-      <div class="et-row" style="min-height:26px;font-size:12px;font-weight:700;color:var(--mut)"><span>Trou</span><span style="text-align:center">Par</span><span style="text-align:center">Coups</span><span style="text-align:center">Putts</span></div>
+      <div class="et-row" style="min-height:26px;font-size:12px;font-weight:700;color:var(--mut)"><span>Hole</span><span style="text-align:center">Par</span><span style="text-align:center">Strokes</span><span style="text-align:center">Putts</span></div>
       ${rows}
     </div>
-    <span class="small">Les cases vides sont acceptées : la partie reste enregistrée et apparaît « incomplète ».${fixedPar ? ' Le par se modifie sur la fiche du parcours, pour toutes ses parties.' : ''}</span>
+    <span class="small">Empty boxes are fine: the round stays saved and shows as "incomplete".${fixedPar ? ' The par is changed on the course page, for all its rounds.' : ''}</span>
   </main>
   <div class="foot"><div class="row">
     <div class="col" style="gap:0;min-width:120px"><span class="small">Total ${esc(pName(rp))}</span><span class="cond" style="font-size:24px;line-height:1;white-space:nowrap" id="e-total">${st.gross} (${st.played}/${st.total})</span></div>
-    <button type="button" class="btn" data-a="editSave">Enregistrer</button>
+    <button type="button" class="btn" data-a="editSave">Save</button>
   </div></div>`;
 };
 
@@ -1053,113 +1088,113 @@ VIEWS.corriger = (rt) => {
 VIEWS.joueurs = () => {
   if (ui.playerSel !== '__new' && !P(ui.playerSel)) ui.playerSel = DB.players[0] ? DB.players[0].id : '__new';
   const isNew = ui.playerSel === '__new';
-  if (isNew && !ui.playerDraft) ui.playerDraft = { name: '', index: null, sex: 'H', tee: 'Jaune' };
+  if (isNew && !ui.playerDraft) ui.playerDraft = { name: '', index: null, sex: 'H', tee: 'Yellow' };
   const p = isNew ? ui.playerDraft : P(ui.playerSel);
   const s = isNew ? null : playerSummary(p.id);
   const isMe = !isNew && p === DB.players[0];
-  const title = isNew ? (DB.players.length ? 'Nouveau joueur' : 'Mon profil') : isMe && p.blank ? 'Mon profil' : 'Joueurs';
+  const title = isNew ? (DB.players.length ? 'New player' : 'My profile') : isMe && p.blank ? 'My profile' : 'Players';
   return `<main>
     <div class="between"><h1>${title}</h1>
-      <select class="inp" style="width:auto;max-width:55%" aria-label="Choisir un joueur" data-c="playerSel">
-        ${DB.players.map(x => opt(x.id, x.name, ui.playerSel)).join('')}${opt('__new', '+ Nouveau joueur', ui.playerSel)}
+      <select class="inp" style="width:auto;max-width:55%" aria-label="Choose a player" data-c="playerSel">
+        ${DB.players.map(x => opt(x.id, x.name, ui.playerSel)).join('')}${opt('__new', '+ New player', ui.playerSel)}
       </select></div>
     <div class="card" style="gap:12px">
       <div class="g2">
-        <div class="field"><label class="lbl" for="p-name">Nom${isMe || (isNew && !DB.players.length) ? ' · joueur 1' : ''}</label><input id="p-name" class="inp" style="font-weight:600" placeholder="Prénom" value="${esc(p.name)}" data-c="pName"></div>
-        <div class="field"><label class="lbl" for="p-idx">Index (facultatif)</label><input id="p-idx" class="inp" style="font-weight:600" inputmode="decimal" placeholder="Ex. 24,0" value="${p.index == null ? '' : f1(p.index)}" data-c="pIndex"></div>
+        <div class="field"><label class="lbl" for="p-name">Name${isMe || (isNew && !DB.players.length) ? ' · player 1' : ''}</label><input id="p-name" class="inp" style="font-weight:600" placeholder="First name" value="${esc(p.name)}" data-c="pName"></div>
+        <div class="field"><label class="lbl" for="p-idx">Index (optional)</label><input id="p-idx" class="inp" style="font-weight:600" inputmode="decimal" placeholder="E.g. 24.0" value="${p.index == null ? '' : f1(p.index)}" data-c="pIndex"></div>
       </div>
       <div class="g2">
-        <div class="field"><label class="lbl" for="p-sex">Valeurs SSS/Slope</label><select id="p-sex" class="inp" data-c="pSex">${opt('H', 'Homme', p.sex)}${opt('F', 'Femme', p.sex)}</select></div>
-        <div class="field"><label class="lbl" for="p-tee">Repère habituel</label><select id="p-tee" class="inp" data-c="pTee">${TEES.map(t => opt(t, t, p.tee)).join('')}</select></div>
+        <div class="field"><label class="lbl" for="p-sex">SSS/Slope ratings</label><select id="p-sex" class="inp" data-c="pSex">${opt('H', 'Men', p.sex)}${opt('F', 'Women', p.sex)}</select></div>
+        <div class="field"><label class="lbl" for="p-tee">Usual tee</label><select id="p-tee" class="inp" data-c="pTee">${TEES.map(t => opt(t, t, p.tee)).join('')}</select></div>
       </div>
-      <span class="small">Sans index, l'app compte seulement les coups (brut).</span>
+      <span class="small">Without an index, the app only counts strokes (gross).</span>
     </div>
     ${isNew ? '' : `<div class="card" style="gap:10px">
-      <div class="between" style="gap:12px"><span><span style="font-size:16px;font-weight:600">Saisie coup par coup</span><br>
-        <span class="small">Chaque coup avec son club et sa note, de 1 (parfait) à 4 (raté).</span></span>
-        <button type="button" class="switch${p.detailed ? ' on' : ''}" role="switch" aria-checked="${!!p.detailed}" aria-label="Saisie coup par coup" data-a="pDetailed"><span></span></button></div>
-      ${p.detailed ? `<span class="cap">Clubs et objectifs</span>
-        ${clubsOf(p).map((c, i) => `<div class="clubrow"><input class="inp" aria-label="Club ${i + 1}" value="${esc(c.name)}" data-c="clubName" data-i="${i}"><input class="inp" aria-label="Objectif du club ${i + 1}" placeholder="Objectif" value="${esc(c.obj || '')}" data-c="clubObj" data-i="${i}"><button type="button" class="iconbtn" aria-label="Retirer ce club" data-a="clubDel" data-i="${i}">${svg('trash', 20)}</button></div>`).join('')}
-        <button type="button" class="link" style="align-self:flex-start" data-a="clubAdd">+ Ajouter un club</button>` : ''}
+      <div class="between" style="gap:12px"><span><span style="font-size:16px;font-weight:600">Shot-by-shot entry</span><br>
+        <span class="small">Each shot with its club and rating, from 1 (perfect) to 4 (missed).</span></span>
+        <button type="button" class="switch${p.detailed ? ' on' : ''}" role="switch" aria-checked="${!!p.detailed}" aria-label="Shot-by-shot entry" data-a="pDetailed"><span></span></button></div>
+      ${p.detailed ? `<span class="cap">Clubs and targets</span>
+        ${clubsOf(p).map((c, i) => `<div class="clubrow"><input class="inp" aria-label="Club ${i + 1}" value="${esc(c.name)}" data-c="clubName" data-i="${i}"><input class="inp" aria-label="Target for club ${i + 1}" placeholder="Target" value="${esc(c.obj || '')}" data-c="clubObj" data-i="${i}"><button type="button" class="iconbtn" aria-label="Remove this club" data-a="clubDel" data-i="${i}">${svg('trash', 20)}</button></div>`).join('')}
+        <button type="button" class="link" style="align-self:flex-start" data-a="clubAdd">+ Add a club</button>` : ''}
     </div>`}
-    ${isNew ? '<button type="button" class="btn" data-a="playerCreate">Valider</button>' : `
+    ${isNew ? '<button type="button" class="btn" data-a="playerCreate">Save</button>' : `
     <div class="g4">
-      <div class="tile c"><span class="v">${s.n}</span><span class="s">parties</span></div>
-      <div class="tile c"><span class="v">${s.best18 ? s.best18.st.gross : '—'}</span><span class="s">meilleur 18 t.</span></div>
-      <div class="tile c"><span class="v">${f0(s.avg18)}</span><span class="s">moyenne 18 t.</span></div>
-      <div class="tile c"><span class="v">${f1(s.idx)}</span><span class="s">index estimé</span></div>
+      <div class="tile c"><span class="v">${s.n}</span><span class="s">rounds</span></div>
+      <div class="tile c"><span class="v">${s.best18 ? s.best18.st.gross : '—'}</span><span class="s">best 18 h.</span></div>
+      <div class="tile c"><span class="v">${f0(s.avg18)}</span><span class="s">average 18 h.</span></div>
+      <div class="tile c"><span class="v">${f1(s.idx)}</span><span class="s">est. index</span></div>
     </div>
-    <div class="between"><button type="button" class="link" data-a="playerStats">Voir ses statistiques →</button><button type="button" class="link danger" data-a="playerDelete">${isMe ? 'Effacer la fiche' : 'Supprimer'}</button></div>`}
+    <div class="between"><button type="button" class="link" data-a="playerStats">See statistics →</button><button type="button" class="link danger" data-a="playerDelete">${isMe ? 'Clear profile' : 'Delete'}</button></div>`}
   </main>${isNew ? '' : newRoundFoot(`data-player="${p.id}"`)}${tabs('players')}`;
 };
 
 /* ---------- Golfs et parcours ---------- */
 function starsHTML(action, value, attrs = '', size = 30) {
-  return [1, 2, 3, 4, 5].map(n => `<button type="button" data-a="${action}" data-v="${n}" ${attrs} aria-label="${n} étoile${n > 1 ? 's' : ''}" aria-pressed="${n <= value}">${svg('star', size, n <= value ? 'currentColor' : 'none')}</button>`).join('');
+  return [1, 2, 3, 4, 5].map(n => `<button type="button" data-a="${action}" data-v="${n}" ${attrs} aria-label="${n} star${n > 1 ? 's' : ''}" aria-pressed="${n <= value}">${svg('star', size, n <= value ? 'currentColor' : 'none')}</button>`).join('');
 }
 // Bouton « Nouvelle partie » ancré au-dessus du menu, sur les pages golf, parcours et joueur
 function newRoundFoot(attrs) {
-  return `<div class="foot tight"><button type="button" class="btn" style="min-height:52px" data-a="newRoundFrom" ${attrs}>Nouvelle partie</button></div>`;
+  return `<div class="foot tight"><button type="button" class="btn" style="min-height:52px" data-a="newRoundFrom" ${attrs}>New round</button></div>`;
 }
 function statsCard(s, label, sel, no18) {
   return `<div class="card">
-      <div class="between"><span style="font-size:18px;font-weight:700">Statistiques</span>${sel}</div>
+      <div class="between"><span style="font-size:18px;font-weight:700">Statistics</span>${sel}</div>
       ${s ? `<div class="g3">
-        <div class="tile flat"><span class="l">Parties</span><span class="v">${s.n}</span><span class="s">${label}</span></div>
-        <div class="tile flat"><span class="l">18 trous</span><span class="v">${no18 ? '—' : s.n18}</span><span class="s">parties</span></div>
-        <div class="tile flat"><span class="l">9 trous</span><span class="v">${s.n9}</span><span class="s">parties</span></div>
-        <div class="tile flat"><span class="l">Moyenne</span><span class="v">${f0(s.avg18)}</span><span class="s">18 trous</span></div>
-        <div class="tile flat"><span class="l">Moyenne</span><span class="v">${f0(s.avg9)}</span><span class="s">9 trous</span></div>
-        <div class="tile flat"><span class="l">Meilleure</span><span class="v">${s.best18 ? s.best18.st.gross : '—'}</span><span class="s">${s.best18 ? '18 t. · ' + dShort(s.best18.r.date) : '18 trous'}</span></div>
+        <div class="tile flat"><span class="l">Rounds</span><span class="v">${s.n}</span><span class="s">${label}</span></div>
+        <div class="tile flat"><span class="l">18 holes</span><span class="v">${no18 ? '—' : s.n18}</span><span class="s">rounds</span></div>
+        <div class="tile flat"><span class="l">9 holes</span><span class="v">${s.n9}</span><span class="s">rounds</span></div>
+        <div class="tile flat"><span class="l">Average</span><span class="v">${f0(s.avg18)}</span><span class="s">18 holes</span></div>
+        <div class="tile flat"><span class="l">Average</span><span class="v">${f0(s.avg9)}</span><span class="s">9 holes</span></div>
+        <div class="tile flat"><span class="l">Best</span><span class="v">${s.best18 ? s.best18.st.gross : '—'}</span><span class="s">${s.best18 ? '18 h. · ' + dShort(s.best18.r.date) : '18 holes'}</span></div>
       </div>
-      <span style="font-size:14px;color:var(--mut)">Dernière partie ici : <b style="color:var(--ink)">${s.last ? dLong(s.last) : '—'}</b></span>` : '<span class="small">Aucun joueur.</span>'}
+      <span style="font-size:14px;color:var(--mut)">Last round here: <b style="color:var(--ink)">${s.last ? dLong(s.last) : '—'}</b></span>` : '<span class="small">No players.</span>'}
     </div>`;
 }
 function courseEditor(c, cid) {
   const half = c.holes === 9 ? 0 : ui.courseHalf;
   const idx = Array.from({ length: 9 }, (_, k) => k + half * 9);
   const tees = c.tees.map((t, i) => `<div class="tee-row">
-      <select class="inp" style="font-size:16px;padding:6px 24px 6px 8px;min-height:38px;background-color:${TEE_BG[t.color] || '#fff'}" aria-label="Couleur du départ" data-c="tColor" data-cid="${cid}" data-i="${i}">${TEES.map(x => opt(x, x, t.color)).join('')}</select>
-      <select class="inp" style="font-size:16px;padding:6px 24px 6px 8px;min-height:38px" aria-label="Homme ou femme" data-c="tSex" data-cid="${cid}" data-i="${i}">${opt('H', 'H', t.sex)}${opt('F', 'F', t.sex)}</select>
+      <select class="inp" style="font-size:16px;padding:6px 24px 6px 8px;min-height:38px;background-color:${TEE_BG[t.color] || '#fff'}" aria-label="Tee colour" data-c="tColor" data-cid="${cid}" data-i="${i}">${TEES.map(x => opt(x, x, t.color)).join('')}</select>
+      <select class="inp" style="font-size:16px;padding:6px 24px 6px 8px;min-height:38px" aria-label="Men or women" data-c="tSex" data-cid="${cid}" data-i="${i}">${opt('H', 'M', t.sex)}${opt('F', 'W', t.sex)}</select>
       <input class="hc" style="height:38px" inputmode="decimal" aria-label="SSS" placeholder="${c.holes === 9 ? '36,0' : '71,2'}" value="${t.sss == null ? '' : f1(t.sss)}" data-c="tSss" data-cid="${cid}" data-i="${i}">
       <input class="hc" style="height:38px" inputmode="numeric" pattern="[0-9]*" aria-label="Slope" placeholder="128" value="${t.slope ?? ''}" data-c="tSlope" data-cid="${cid}" data-i="${i}">
-      <button type="button" class="x" aria-label="Supprimer ce départ" data-a="teeDel" data-cid="${cid}" data-i="${i}">×</button>
+      <button type="button" class="x" aria-label="Delete this tee" data-a="teeDel" data-cid="${cid}" data-i="${i}">×</button>
     </div>`).join('');
   return `
     <div class="row" style="align-items:flex-end">
-      <div class="field" style="flex:1"><label class="lbl" for="c-name-${cid}">Nom du parcours</label><input id="c-name-${cid}" class="inp" style="font-weight:600" placeholder="Parcours 1" value="${esc(c.name)}" data-c="cName" data-cid="${cid}"></div>
+      <div class="field" style="flex:1"><label class="lbl" for="c-name-${cid}">Course name</label><input id="c-name-${cid}" class="inp" style="font-weight:600" placeholder="Course 1" value="${esc(c.name)}" data-c="cName" data-cid="${cid}"></div>
       <div style="width:120px">${seg('cHoles', [[9, '9'], [18, '18']], c.holes).replace(/data-a="cHoles"/g, `data-a="cHoles" data-cid="${cid}"`)}</div>
     </div>
     <div class="card" style="padding:6px 12px;gap:0">
-      <div class="tee-row hd"><span>Départ (facultatif)</span><span>H/F</span><span style="text-align:center">SSS</span><span style="text-align:center">Slope</span><span></span></div>
+      <div class="tee-row hd"><span>Tee (optional)</span><span>M/W</span><span style="text-align:center">SSS</span><span style="text-align:center">Slope</span><span></span></div>
       ${tees}
-      <button type="button" class="link" style="font-size:15px;font-weight:700" data-a="teeAdd" data-cid="${cid}">+ Ajouter un départ</button>
+      <button type="button" class="link" style="font-size:15px;font-weight:700" data-a="teeAdd" data-cid="${cid}">+ Add a tee</button>
     </div>
-    <div class="between"><span style="font-size:16px;font-weight:700">Trous · ${parTxt(c)}</span></div>
-    ${c.holes === 18 ? seg('cHalf', [[0, 'Trous 1–9'], [1, 'Trous 10–18']], half) : ''}
+    <div class="between"><span style="font-size:16px;font-weight:700">Holes · ${parTxt(c)}</span></div>
+    ${c.holes === 18 ? seg('cHalf', [[0, 'Holes 1–9'], [1, 'Holes 10–18']], half) : ''}
     <div class="card" style="padding:4px 12px;gap:0">
-      <div class="ct-row" style="min-height:26px;font-size:12px;font-weight:700;color:var(--mut)"><span>Trou</span><span style="text-align:center">Par</span><span style="text-align:center">Index</span><span style="text-align:center">Mètres</span></div>
+      <div class="ct-row" style="min-height:26px;font-size:12px;font-weight:700;color:var(--mut)"><span>Hole</span><span style="text-align:center">Par</span><span style="text-align:center">Index</span><span style="text-align:center">Metres</span></div>
       ${idx.map(i => `<div class="ct-row">
         <span class="n">${i + 1}</span>
-        <button type="button" class="parbtn${c.pars[i] == null ? ' unset' : ''}" aria-label="Par du trou ${i + 1}" data-a="parOpen" data-cid="${cid}" data-i="${i}">${c.pars[i] ?? '–'}</button>
-        <input class="cell" style="font-size:17px" inputmode="numeric" pattern="[0-9]*" aria-label="Index du trou ${i + 1}" placeholder="–" value="${c.si[i] ?? ''}" data-c="hSi" data-cid="${cid}" data-i="${i}">
-        <input class="cell" style="font-size:17px;color:var(--mut);background:var(--bg)" inputmode="numeric" pattern="[0-9]*" aria-label="Longueur du trou ${i + 1}" placeholder="–" value="${c.meters[i] ?? ''}" data-c="hM" data-cid="${cid}" data-i="${i}">
+        <button type="button" class="parbtn${c.pars[i] == null ? ' unset' : ''}" aria-label="Par of hole ${i + 1}" data-a="parOpen" data-cid="${cid}" data-i="${i}">${c.pars[i] ?? '–'}</button>
+        <input class="cell" style="font-size:17px" inputmode="numeric" pattern="[0-9]*" aria-label="Stroke index of hole ${i + 1}" placeholder="–" value="${c.si[i] ?? ''}" data-c="hSi" data-cid="${cid}" data-i="${i}">
+        <input class="cell" style="font-size:17px;color:var(--mut);background:var(--bg)" inputmode="numeric" pattern="[0-9]*" aria-label="Length of hole ${i + 1}" placeholder="–" value="${c.meters[i] ?? ''}" data-c="hM" data-cid="${cid}" data-i="${i}">
       </div>${ui.parPick === cid + ':' + i ? `<div class="parpick">${[3, 4, 5, 6, 7].map(v => `<button type="button" class="${c.pars[i] === v ? 'on' : ''}" data-a="parSet" data-cid="${cid}" data-i="${i}" data-v="${v}">${v}</button>`).join('')}</div>` : ''}`).join('')}
     </div>
-    <span class="small">Seul le par est nécessaire. L'index des trous et le SSS/Slope activent les calculs en net et en Stableford.${c.holes === 9 ? ' Pour un 9 trous, saisis le SSS du 9 trous.' : ''}</span>`;
+    <span class="small">Only the par is needed. Stroke indexes and SSS/Slope enable net and Stableford scoring.${c.holes === 9 ? ' For a 9-hole course, enter the 9-hole SSS.' : ''}</span>`;
 }
 function newCourse(name) {
-  return { id: '', golfId: '', name: name || 'Parcours 1', holes: 18, rating: 0, notes: '', tees: [{ color: 'Jaune', sex: 'H', sss: null, slope: null }], pars: new Array(18).fill(null), si: new Array(18).fill(null), meters: new Array(18).fill(null) };
+  return { id: '', golfId: '', name: name || 'Course 1', holes: 18, rating: 0, notes: '', tees: [{ color: 'Yellow', sex: 'H', sss: null, slope: null }], pars: new Array(18).fill(null), si: new Array(18).fill(null), meters: new Array(18).fill(null) };
 }
 function spotsBlock(g, kind, title, addLabel) {
   const list = g[kind];
   return `<div class="card" style="gap:0">
       <span style="font-size:18px;font-weight:700;padding-bottom:4px">${title}</span>
       ${list.map((x, i) => `<div class="spot">
-        <div class="row"><input class="inp" style="font-weight:600" aria-label="Nom" value="${esc(x.name)}" data-c="spotName" data-kind="${kind}" data-i="${i}">
-          <button type="button" class="trash" aria-label="Supprimer ${esc(x.name)}" data-a="spotDel" data-kind="${kind}" data-i="${i}">${svg('trash', 20)}</button></div>
+        <div class="row"><input class="inp" style="font-weight:600" aria-label="Name" value="${esc(x.name)}" data-c="spotName" data-kind="${kind}" data-i="${i}">
+          <button type="button" class="trash" aria-label="Delete ${esc(x.name)}" data-a="spotDel" data-kind="${kind}" data-i="${i}">${svg('trash', 20)}</button></div>
         <div class="row stars sm" style="gap:0">${starsHTML('spotRate', x.rating, `data-kind="${kind}" data-i="${i}"`, 26)}</div>
-        <input class="inp" style="font-size:16px" placeholder="Commentaire" aria-label="Commentaire" value="${esc(x.comment)}" data-c="spotComment" data-kind="${kind}" data-i="${i}">
+        <input class="inp" style="font-size:16px" placeholder="Comment" aria-label="Comment" value="${esc(x.comment)}" data-c="spotComment" data-kind="${kind}" data-i="${i}">
       </div>`).join('')}
       <button type="button" class="addslot" style="margin-top:8px" data-a="spotAdd" data-kind="${kind}" aria-label="${addLabel}">+</button>
     </div>`;
@@ -1167,12 +1202,12 @@ function spotsBlock(g, kind, title, addLabel) {
 VIEWS.golfs = () => {
   const list = byPlays(DB.golfs, 'golfId');
   return `<main>
-    <div class="between"><h1>Golfs</h1><a href="#/nouveau-golf?retour=golfs" class="btn" style="width:auto;min-height:44px;font-size:15px;border-radius:12px;padding:0 14px">+ Nouveau golf</a></div>
+    <div class="between"><h1>Golfs</h1><a href="#/nouveau-golf?retour=golfs" class="btn" style="width:auto;min-height:44px;font-size:15px;border-radius:12px;padding:0 14px">+ New golf</a></div>
     ${list.length ? list.map(g => `<a href="#/golf/${g.id}" class="list-item">
-      <div class="col" style="gap:2px;min-width:0"><span class="t">${esc(g.name || 'Sans nom')}</span>
+      <div class="col" style="gap:2px;min-width:0"><span class="t">${esc(g.name || 'Untitled')}</span>
         ${g.address ? `<span class="d">${esc(g.address)}</span>` : ''}
-        <span class="d">${coursesOf(g.id).length} parcours${g.rating ? ' · ' + '★'.repeat(g.rating) : ''}</span></div>
-      <span class="sc" style="font-size:22px">›</span></a>`).join('') : '<div class="empty">Aucun golf enregistré.<br>Ajoute le golf habituel avec sa carte de score.</div>'}
+        <span class="d">${coursesOf(g.id).length} course${coursesOf(g.id).length > 1 ? 's' : ''}${g.rating ? ' · ' + '★'.repeat(g.rating) : ''}</span></div>
+      <span class="sc" style="font-size:22px">›</span></a>`).join('') : '<div class="empty">No golfs yet.<br>Add your usual golf from its scorecard.</div>'}
   </main>${tabs('courses')}`;
 };
 VIEWS.golf = (rt) => {
@@ -1182,21 +1217,21 @@ VIEWS.golf = (rt) => {
   const s = ui.golfStatsWho ? playerSummary(ui.golfStatsWho, { golfId: g.id }) : null;
   const cs = byPlays(coursesOf(g.id), 'courseId');
   return `<main>
-    <div class="between"><a href="#/golfs" class="link">← Golfs</a><button type="button" class="link danger" data-a="golfDelete">Supprimer</button></div>
-    <div class="field"><label class="lbl" for="g-name">Nom du golf</label><input id="g-name" class="inp" style="font-weight:700;font-size:20px" value="${esc(g.name)}" data-c="gName"></div>
-    <div class="field"><label class="lbl" for="g-addr">Adresse</label><input id="g-addr" class="inp" style="font-size:16px" placeholder="Adresse" value="${esc(g.address)}" data-c="gAddr"></div>
-    <div class="row stars" style="gap:0"><span class="lbl" style="margin-right:8px">Ma note</span>${starsHTML('rateGolf', g.rating)}</div>
+    <div class="between"><a href="#/golfs" class="link">← Golfs</a><button type="button" class="link danger" data-a="golfDelete">Delete</button></div>
+    <div class="field"><label class="lbl" for="g-name">Golf name</label><input id="g-name" class="inp" style="font-weight:700;font-size:20px" value="${esc(g.name)}" data-c="gName"></div>
+    <div class="field"><label class="lbl" for="g-addr">Address</label><input id="g-addr" class="inp" style="font-size:16px" placeholder="Address" value="${esc(g.address)}" data-c="gAddr"></div>
+    <div class="row stars" style="gap:0"><span class="lbl" style="margin-right:8px">My rating</span>${starsHTML('rateGolf', g.rating)}</div>
     <div class="card parcs">
-      <span style="font-size:18px;font-weight:700">Parcours</span>
-      ${cs.map(c => `<a href="#/parcours/${c.id}" class="pc"><div class="col" style="gap:0"><b style="font-size:17px">${esc(c.name)}</b><span class="small">${c.holes} trous · ${parTxt(c)}</span></div><span style="font-size:22px;color:var(--mut)">›</span></a>`).join('')}
-      <a href="#/nouveau-parcours/${g.id}?retour=golf" class="link" style="font-size:15px;font-weight:700">+ Nouveau parcours</a>
+      <span style="font-size:18px;font-weight:700">Courses</span>
+      ${cs.map(c => `<a href="#/parcours/${c.id}" class="pc"><div class="col" style="gap:0"><b style="font-size:17px">${esc(c.name)}</b><span class="small">${c.holes} holes · ${parTxt(c)}</span></div><span style="font-size:22px;color:var(--mut)">›</span></a>`).join('')}
+      <a href="#/nouveau-parcours/${g.id}?retour=golf" class="link" style="font-size:15px;font-weight:700">+ New course</a>
     </div>
-    ${spotsBlock(g, 'practices', 'Practices', 'Ajouter un practice')}
-    ${spotsBlock(g, 'restaurants', 'Restaurants', 'Ajouter un restaurant')}
-    ${statsCard(s, 'tous parcours', DB.players.length ? playerSelect('gs-who', ui.golfStatsWho, 'golfStatsWho', false, 'style="width:auto"') : '', !cs.some(c => c.holes === 18))}
+    ${spotsBlock(g, 'practices', 'Driving ranges', 'Add a driving range')}
+    ${spotsBlock(g, 'restaurants', 'Restaurants', 'Add a restaurant')}
+    ${statsCard(s, 'all courses', DB.players.length ? playerSelect('gs-who', ui.golfStatsWho, 'golfStatsWho', false, 'style="width:auto"') : '', !cs.some(c => c.holes === 18))}
     <div class="card" style="gap:8px">
-      <label for="g-notes" style="font-size:18px;font-weight:700">Infos</label>
-      <textarea id="g-notes" class="inp" rows="5" placeholder="Ex. : réserver le départ la veille, vestiaires…" data-in="gNotes">${esc(g.notes)}</textarea>
+      <label for="g-notes" style="font-size:18px;font-weight:700">Info</label>
+      <textarea id="g-notes" class="inp" rows="5" placeholder="E.g. book the tee time the day before, changing rooms…" data-in="gNotes">${esc(g.notes)}</textarea>
     </div>
   </main>${newRoundFoot(`data-golf="${g.id}"`)}${tabs('courses')}`;
 };
@@ -1207,48 +1242,48 @@ VIEWS.parcours = (rt) => {
   if (!P(ui.courseStatsWho)) ui.courseStatsWho = DB.players[0] ? DB.players[0].id : null;
   const s = ui.courseStatsWho ? playerSummary(ui.courseStatsWho, { courseId: c.id }) : null;
   return `<main>
-    <div class="between"><a href="#/golf/${g.id}" class="link">← ${esc(g.name || 'Golf')}</a><button type="button" class="link danger" data-a="courseDelete">Supprimer</button></div>
-    <div class="row stars" style="gap:0"><span class="lbl" style="margin-right:8px">Ma note</span>${starsHTML('rateCourse', c.rating)}</div>
+    <div class="between"><a href="#/golf/${g.id}" class="link">← ${esc(g.name || 'Golf')}</a><button type="button" class="link danger" data-a="courseDelete">Delete</button></div>
+    <div class="row stars" style="gap:0"><span class="lbl" style="margin-right:8px">My rating</span>${starsHTML('rateCourse', c.rating)}</div>
     ${courseEditor(c, c.id)}
-    ${statsCard(s, 'sur ce parcours', DB.players.length ? playerSelect('cs-who', ui.courseStatsWho, 'courseStatsWho', false, 'style="width:auto"') : '', c.holes === 9)}
+    ${statsCard(s, 'on this course', DB.players.length ? playerSelect('cs-who', ui.courseStatsWho, 'courseStatsWho', false, 'style="width:auto"') : '', c.holes === 9)}
     <div class="card" style="gap:8px">
-      <label for="c-notes" style="font-size:18px;font-weight:700">Infos</label>
-      <textarea id="c-notes" class="inp" rows="5" placeholder="Ex. : green du 7 très rapide, viser à gauche au 12…" data-in="cNotes">${esc(c.notes)}</textarea>
+      <label for="c-notes" style="font-size:18px;font-weight:700">Info</label>
+      <textarea id="c-notes" class="inp" rows="5" placeholder="E.g. very fast green on 7, aim left on 12…" data-in="cNotes">${esc(c.notes)}</textarea>
     </div>
   </main>${newRoundFoot(`data-course="${c.id}"`)}${tabs('courses')}`;
 };
 VIEWS['nouveau-golf'] = (rt) => {
   ui.courseReturn = rt.params.get('retour') || 'golfs';
-  if (!ui.golfDraft) { ui.golfDraft = { name: '', address: '' }; ui.courseDraft = newCourse('Parcours 1'); ui.courseHalf = 0; }
+  if (!ui.golfDraft) { ui.golfDraft = { name: '', address: '' }; ui.courseDraft = newCourse('Course 1'); ui.courseHalf = 0; }
   return `<main>
-    <div class="between"><h1>Nouveau golf</h1><button type="button" class="link" data-a="courseCancel">Annuler</button></div>
-    <div class="field"><label class="lbl" for="gd-name">Nom du golf</label><input id="gd-name" class="inp" style="font-weight:700" placeholder="Ex. Golf des Pins" value="${esc(ui.golfDraft.name)}" data-c="gdName"></div>
-    <div class="field"><label class="lbl" for="gd-addr">Adresse (facultatif)</label><input id="gd-addr" class="inp" style="font-size:16px" value="${esc(ui.golfDraft.address)}" data-c="gdAddr"></div>
-    <span class="cap" style="margin-top:6px">Premier parcours</span>
+    <div class="between"><h1>New golf</h1><button type="button" class="link" data-a="courseCancel">Cancel</button></div>
+    <div class="field"><label class="lbl" for="gd-name">Golf name</label><input id="gd-name" class="inp" style="font-weight:700" placeholder="E.g. Pine Valley Golf" value="${esc(ui.golfDraft.name)}" data-c="gdName"></div>
+    <div class="field"><label class="lbl" for="gd-addr">Address (optional)</label><input id="gd-addr" class="inp" style="font-size:16px" value="${esc(ui.golfDraft.address)}" data-c="gdAddr"></div>
+    <span class="cap" style="margin-top:6px">First course</span>
     ${courseEditor(ui.courseDraft, 'draft')}
   </main>
-  <div class="foot"><button type="button" class="btn" data-a="golfCreate">Valider</button></div>`;
+  <div class="foot"><button type="button" class="btn" data-a="golfCreate">Save</button></div>`;
 };
 VIEWS['nouveau-parcours'] = (rt) => {
   const g = G(rt.id);
   if (!g) return notFound();
   ui.courseReturn = rt.params.get('retour') || 'golf';
-  if (!ui.courseDraft || ui.courseDraft.golfId !== g.id) { ui.courseDraft = newCourse('Parcours ' + (coursesOf(g.id).length + 1)); ui.courseDraft.golfId = g.id; ui.courseHalf = 0; }
+  if (!ui.courseDraft || ui.courseDraft.golfId !== g.id) { ui.courseDraft = newCourse('Course ' + (coursesOf(g.id).length + 1)); ui.courseDraft.golfId = g.id; ui.courseHalf = 0; }
   return `<main>
-    <div class="between"><h1>Nouveau parcours</h1><button type="button" class="link" data-a="courseCancel">Annuler</button></div>
+    <div class="between"><h1>New course</h1><button type="button" class="link" data-a="courseCancel">Cancel</button></div>
     <span class="small">${esc(g.name)}</span>
     ${courseEditor(ui.courseDraft, 'draft')}
   </main>
-  <div class="foot"><button type="button" class="btn" data-a="courseCreate">Valider</button></div>`;
+  <div class="foot"><button type="button" class="btn" data-a="courseCreate">Save</button></div>`;
 };
 
 /* ---------- Statistiques ---------- */
 VIEWS.stats = () => {
   if (!P(ui.statsWho)) ui.statsWho = DB.players[0] ? DB.players[0].id : null;
-  if (!ui.statsWho) return `<main><h1>Statistiques</h1><div class="empty">Ajoute d'abord un joueur.</div></main>${tabs('stats')}`;
+  if (!ui.statsWho) return `<main><h1>Statistics</h1><div class="empty">Add a player first.</div></main>${tabs('stats')}`;
   const s = playerSummary(ui.statsWho);
-  const head = `<div class="between"><h1>Statistiques</h1>${playerSelect('s-who', ui.statsWho, 'statsWho', false, 'style="width:auto"')}</div>`;
-  if (!s.n) return `<main>${head}<div class="empty">Pas encore de partie terminée pour ce joueur.</div></main>${tabs('stats')}`;
+  const head = `<div class="between"><h1>Statistics</h1>${playerSelect('s-who', ui.statsWho, 'statsWho', false, 'style="width:auto"')}</div>`;
+  if (!s.n) return `<main>${head}<div class="empty">No finished round yet for this player.</div></main>${tabs('stats')}`;
   // courbe : différentiels si disponibles, sinon scores bruts 18 trous
   const useDiff = s.diffs.length >= 2;
   const series = useDiff ? s.diffs.slice(-10) : s.c18.map(x => x.st.gross).slice(-10);
@@ -1259,8 +1294,8 @@ VIEWS.stats = () => {
     const pts = series.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
     const mid = (hi + lo) / 2;
     chart = `<div class="card" style="gap:6px">
-      <div class="between"><span style="font-size:16px;font-weight:700">${useDiff ? 'Différentiel par partie' : 'Score par partie (18 trous)'}</span><span class="small">plus bas = mieux</span></div>
-      <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${series.length} dernières valeurs, de ${f1(series[0])} à ${f1(series[series.length - 1])}">
+      <div class="between"><span style="font-size:16px;font-weight:700">${useDiff ? 'Differential per round' : 'Score per round (18 holes)'}</span><span class="small">lower = better</span></div>
+      <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Last ${series.length} values, from ${f1(series[0])} to ${f1(series[series.length - 1])}">
         ${[hi, mid, lo].map(v => `<line x1="20" y1="${y(v)}" x2="${W}" y2="${y(v)}" stroke="#EEF1EC"></line><text x="0" y="${y(v) + 4}" font-size="11" fill="#4A5A50">${Math.round(v)}</text>`).join('')}
         <polyline fill="none" stroke="#1F5E3B" stroke-width="2.5" stroke-linejoin="round" points="${pts}"></polyline>
         <circle cx="${x(series.length - 1)}" cy="${y(series[series.length - 1])}" r="5" fill="#C4581C"></circle>
@@ -1276,21 +1311,21 @@ VIEWS.stats = () => {
     if (rp.putts && rp.putts[i] != null) { puttSum += rp.putts[i]; puttN++; }
   }));
   const tot = sum(cat) || 1;
-  const D = [['Birdie ou mieux', '#0E3B23'], ['Par', '#2F7A50'], ['Bogey', '#8DBF9F'], ['Double ou plus', '#E8B48F']];
+  const D = [['Birdie or better', '#0E3B23'], ['Par', '#2F7A50'], ['Bogey', '#8DBF9F'], ['Double or worse', '#E8B48F']];
   const avg = a => a.length ? f1(sum(a) / a.length) : '—';
   return `<main>
     ${head}
     <div class="g3">
-      <div class="tile"><span class="l">Moyenne</span><span class="v">${f0(s.avg18)}</span><span class="s">18 trous · ${s.c18.length} partie${s.c18.length > 1 ? 's' : ''}</span></div>
-      <div class="tile"><span class="l">Meilleur</span><span class="v">${s.best18 ? s.best18.st.gross : '—'}</span><span class="s">${s.best18 ? dShort(s.best18.r.date) : '18 trous'}</span></div>
-      <div class="tile"><span class="l">Index estimé</span><span class="v">${f1(s.idx)}</span><span class="s">${s.diffs.length} différentiel${s.diffs.length > 1 ? 's' : ''}</span></div>
+      <div class="tile"><span class="l">Average</span><span class="v">${f0(s.avg18)}</span><span class="s">18 holes · ${s.c18.length} round${s.c18.length > 1 ? 's' : ''}</span></div>
+      <div class="tile"><span class="l">Best</span><span class="v">${s.best18 ? s.best18.st.gross : '—'}</span><span class="s">${s.best18 ? dShort(s.best18.r.date) : '18 holes'}</span></div>
+      <div class="tile"><span class="l">Est. index</span><span class="v">${f1(s.idx)}</span><span class="s">${s.diffs.length} differential${s.diffs.length > 1 ? 's' : ''}</span></div>
     </div>
     ${chart}
-    ${clubTable(clubStats(s.list.flatMap(({ rp }) => rp.shots ? rp.shots.flat() : [])), 'Coups par club', s.list.filter(({ rp }) => rp.shots && rp.shots.some(x => x && x.length)).length + ' parties notées coup par coup', ui.statsWho)}
+    ${clubTable(clubStats(s.list.flatMap(({ rp }) => rp.shots ? rp.shots.flat() : [])), 'Shots by club', (k => k + ' round' + (k > 1 ? 's' : '') + ' recorded shot by shot')(s.list.filter(({ rp }) => rp.shots && rp.shots.some(x => x && x.length)).length), ui.statsWho)}
     <div class="card">
-      <span style="font-size:16px;font-weight:700">Répartition des trous</span>
+      <span style="font-size:16px;font-weight:700">Holes breakdown</span>
       <div class="dist">${cat.map((n, i) => n ? `<span style="width:${(n / tot * 100).toFixed(1)}%;background:${D[i][1]}"></span>` : '').join('')}</div>
-      <div class="g2" style="gap:4px 12px">${cat.map((n, i) => `<span class="row" style="gap:6px;font-size:14px"><span class="sw" style="background:${D[i][1]}"></span>${D[i][0]} <b>${Math.round(n / tot * 100)} %</b></span>`).join('')}</div>
+      <div class="g2" style="gap:4px 12px">${cat.map((n, i) => `<span class="row" style="gap:6px;font-size:14px"><span class="sw" style="background:${D[i][1]}"></span>${D[i][0]} <b>${Math.round(n / tot * 100)}%</b></span>`).join('')}</div>
     </div>
     <div class="g4">
       <div class="tile c"><span class="l">Par 3</span><span class="v" style="font-size:24px">${avg(byPar[3])}</span></div>
@@ -1298,7 +1333,7 @@ VIEWS.stats = () => {
       <div class="tile c"><span class="l">Par 5</span><span class="v" style="font-size:24px">${avg(byPar[5])}</span></div>
       <div class="tile c"><span class="l">Putts/18</span><span class="v" style="font-size:24px">${puttN ? f0(puttSum / puttN * 18) : '—'}</span></div>
     </div>
-    <span class="small">Index estimé : méthode WHS (meilleurs différentiels parmi les 20 dernières parties complètes avec SSS/Slope, minimum 3). Une partie de 9 trous compte en équivalent 18 trous si le joueur avait un index ce jour-là. Chaque partie peut être retirée du calcul sur sa carte de score. Indicatif : l'index officiel reste celui de la ffgolf.</span>
+    <span class="small">Estimated index: WHS method (best differentials among the last 20 complete rounds with SSS/Slope, minimum 3). A 9-hole round counts as an 18-hole equivalent if the player had an index that day. Each round can be left out on its scorecard. For guidance only: the official index is the one from the federation.</span>
   </main>${tabs('stats')}`;
 };
 // Fiche d'un club pour un joueur : chiffres, répartition des notes, évolution, effet sur le trou
@@ -1319,7 +1354,7 @@ VIEWS.club = rt => {
   });
   const all = used.flatMap(u => u.qs), n = sum(used.map(u => u.n));
   const back = `<div class="between"><a href="#/stats" class="link">← Stats</a><span class="small">${esc(pl.name)}</span></div>`;
-  if (!n) return `<main>${back}<h1>${esc(name)}</h1><div class="empty">Aucun coup noté avec ce club.</div></main>${tabs('stats')}`;
+  if (!n) return `<main>${back}<h1>${esc(name)}</h1><div class="empty">No shot recorded with this club.</div></main>${tabs('stats')}`;
   const obj = (clubsOf(pl).find(c => c.name === name) || {}).obj;
   const cnt = [1, 2, 3, 4].map(q => all.filter(v => v === q).length), tot = all.length || 1;
   const COL = { 1: '#1F7A4A', 2: '#5FA36F', 3: '#E3A93B', 4: '#D23F31' };
@@ -1328,95 +1363,95 @@ VIEWS.club = rt => {
   let chart = '';
   if (series.length >= 2) {
     const W = 326, H = 120, x = i => 24 + i * ((W - 34) / (series.length - 1)), y = v => 10 + (v - 1) * ((H - 20) / 3);
-    chart = `<div class="card" style="gap:6px"><div class="between"><span style="font-size:16px;font-weight:700">Note moyenne par partie</span><span class="small">plus haut = mieux</span></div>
-      <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Note moyenne sur les ${series.length} dernières parties, de ${f1(series[0].v)} à ${f1(series[series.length - 1].v)}">
+    chart = `<div class="card" style="gap:6px"><div class="between"><span style="font-size:16px;font-weight:700">Average rating per round</span><span class="small">higher = better</span></div>
+      <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Average rating over the last ${series.length} rounds, from ${f1(series[0].v)} to ${f1(series[series.length - 1].v)}">
         ${[1, 2, 3, 4].map(v => `<line x1="20" y1="${y(v)}" x2="${W}" y2="${y(v)}" stroke="#EEF1EC"></line><text x="0" y="${y(v) + 4}" font-size="11" fill="#4A5A50">${v}</text>`).join('')}
         <polyline fill="none" stroke="#1F7A4A" stroke-width="2.5" stroke-linejoin="round" points="${series.map((p, i) => `${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ')}"></polyline>
         <circle cx="${x(series.length - 1)}" cy="${y(series[series.length - 1].v)}" r="5" fill="#C9973A"></circle></svg>
-      <span class="small">${series.length} dernières parties où ce club a été noté · ${dShort(series[0].r.date)} ${series[0].r.date.slice(0, 4)} → ${dShort(series[series.length - 1].r.date)} ${series[series.length - 1].r.date.slice(0, 4)}</span></div>`;
+      <span class="small">Last ${series.length} rounds where this club was rated · ${dShort(series[0].r.date)} ${series[0].r.date.slice(0, 4)} → ${dShort(series[series.length - 1].r.date)} ${series[series.length - 1].r.date.slice(0, 4)}</span></div>`;
   }
-  const effect = [1, 2, 3, 4].filter(q => byQ[q].length).map(q => `<div class="r"><span class="q${q}">${q} · ${QUAL[q]}</span><span>${byQ[q].length}</span><span>${sgn(Math.round(sum(byQ[q]) / byQ[q].length * 10) / 10).replace('.', ',')}</span></div>`).join('');
+  const effect = [1, 2, 3, 4].filter(q => byQ[q].length).map(q => `<div class="r"><span class="q${q}">${q} · ${QUAL[q]}</span><span>${byQ[q].length}</span><span>${sgn(Math.round(sum(byQ[q]) / byQ[q].length * 10) / 10)}</span></div>`).join('');
   return `<main>
     ${back}
-    <div class="col" style="gap:2px"><h1>${esc(name)}</h1>${obj ? `<span class="small">Objectif : ${esc(obj)}</span>` : ''}</div>
+    <div class="col" style="gap:2px"><h1>${esc(name)}</h1>${obj ? `<span class="small">Target: ${esc(obj)}</span>` : ''}</div>
     <div class="g4">
-      <div class="tile c"><span class="v">${n}</span><span class="l">Coups</span></div>
-      <div class="tile c"><span class="v">${all.length ? f1(sum(all) / all.length) : '—'}</span><span class="l">Note moy.</span></div>
-      <div class="tile c"><span class="v">${all.length ? Math.round(cnt[0] / tot * 100) + '%' : '—'}</span><span class="l">Parfaits</span></div>
-      <div class="tile c"><span class="v">${f1(n / used.length)}</span><span class="l">Par partie</span></div>
+      <div class="tile c"><span class="v">${n}</span><span class="l">Shots</span></div>
+      <div class="tile c"><span class="v">${all.length ? f1(sum(all) / all.length) : '—'}</span><span class="l">Avg rating</span></div>
+      <div class="tile c"><span class="v">${all.length ? Math.round(cnt[0] / tot * 100) + '%' : '—'}</span><span class="l">Perfect</span></div>
+      <div class="tile c"><span class="v">${f1(n / used.length)}</span><span class="l">Per round</span></div>
     </div>
-    ${all.length ? `<div class="card" style="gap:8px"><span style="font-size:16px;font-weight:700">Répartition des notes</span>
+    ${all.length ? `<div class="card" style="gap:8px"><span style="font-size:16px;font-weight:700">Ratings breakdown</span>
       <div class="dist">${cnt.map((c, i) => c ? `<span style="width:${(c / tot * 100).toFixed(1)}%;background:${COL[i + 1]}"></span>` : '').join('')}</div>
-      <div class="g2" style="gap:4px 12px">${cnt.map((c, i) => `<span class="row" style="gap:6px;font-size:14px"><span class="sw" style="background:${COL[i + 1]}"></span>${i + 1} · ${QUAL[i + 1]} <b>${Math.round(c / tot * 100)} %</b></span>`).join('')}</div>
-      <span class="small">${all.length} coup${all.length > 1 ? 's' : ''} noté${all.length > 1 ? 's' : ''} sur ${n}${all.length < n ? ' (les plus anciens n\'ont pas de note)' : ''}.</span></div>` : ''}
+      <div class="g2" style="gap:4px 12px">${cnt.map((c, i) => `<span class="row" style="gap:6px;font-size:14px"><span class="sw" style="background:${COL[i + 1]}"></span>${i + 1} · ${QUAL[i + 1]} <b>${Math.round(c / tot * 100)}%</b></span>`).join('')}</div>
+      <span class="small">${all.length} of ${n} shot${n > 1 ? 's' : ''} rated${all.length < n ? ' (the oldest have no rating)' : ''}.</span></div>` : ''}
     ${chart}
-    ${effect ? `<div class="card" style="gap:8px"><span style="font-size:16px;font-weight:700">Effet sur le trou</span>
-      <div class="clubt eff"><div class="r"><span class="h">Note du coup</span><span class="h">Trous</span><span class="h">Écart au par</span></div>${effect}</div>
-      <span class="small">Écart au par moyen des trous où ce club a reçu cette note.</span></div>` : ''}
+    ${effect ? `<div class="card" style="gap:8px"><span style="font-size:16px;font-weight:700">Effect on the hole</span>
+      <div class="clubt eff"><div class="r"><span class="h">Shot rating</span><span class="h">Holes</span><span class="h">To par</span></div>${effect}</div>
+      <span class="small">Average score to par on holes where this club got this rating.</span></div>` : ''}
   </main>${tabs('stats')}`;
 };
 
 /* ---------- Sauvegarde ---------- */
 VIEWS.sauvegarde = () => {
   const g = DB.settings.gh;
-  const allHelp = 'Sauvegarde complète (joueurs, golfs et parcours, parties), restaurable avec « Importer mes données ».' + (DB.settings.lastExport ? ' Dernier export : ' + new Date(DB.settings.lastExport).toLocaleDateString('fr-FR') + '.' : '');
+  const allHelp = 'Full backup (players, golfs and courses, rounds), restorable with "Import my data".' + (DB.settings.lastExport ? ' Last export: ' + new Date(DB.settings.lastExport).toLocaleDateString('en-GB') + '.' : '');
   const syncLine = g.lastError ? `<span class="badge err" style="align-self:flex-start">⚠ ${esc(g.lastError)}</span>`
-    : ui.sync === 'pending' ? '<span class="small">Synchronisation en cours…</span>'
-    : g.lastSync ? `<span style="font-size:14px;color:var(--g);font-weight:600">✓ Dernière synchronisation : ${new Date(g.lastSync).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</span>` : '<span class="small">Pas encore de sauvegarde.</span>';
+    : ui.sync === 'pending' ? '<span class="small">Syncing…</span>'
+    : g.lastSync ? `<span style="font-size:14px;color:var(--g);font-weight:600">✓ Last sync: ${new Date(g.lastSync).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}</span>` : '<span class="small">No backup yet.</span>';
   const undo = readUndo();
   // « Annuler » s'affiche là où la restauration a été lancée : dans la zone GitHub, ou près de « Importer un fichier »
-  const undoInGh = undo && undo.label === 'Restauration';
+  const undoInGh = undo && undo.label !== 'Import';   // « Restauration » : annulation enregistrée par la v1.5.1
   const undoCard = undo ? `<div class="card" style="gap:6px${undoInGh ? ';background:var(--soft);border:0' : ''}">
-      <span style="font-size:16px;font-weight:700">${esc(undo.label)} du ${fmtDT(undo.at)}</span>
-      <span class="small">Les données d'avant sont gardées 7 jours sur ce téléphone.</span>
-      <button type="button" class="btn sec" data-a="undoRestore">Annuler ${undo.label === 'Import' ? 'l\'import' : 'la restauration'}</button></div>` : '';
+      <span style="font-size:16px;font-weight:700">${undoInGh ? 'Restore' : 'Import'} of ${fmtDT(undo.at)}</span>
+      <span class="small">The previous data is kept for 7 days on this phone.</span>
+      <button type="button" class="btn sec" data-a="undoRestore">Undo ${undoInGh ? 'the restore' : 'the import'}</button></div>` : '';
   if (ghReady() && !g.lastSync && !ui.ghRemote) setTimeout(ghProbe, 0);
   const r = !g.lastSync && ui.ghRemote;
   const found = r && r.state === 'found';
   const n = (k, w) => `${k} ${w}${k > 1 ? 's' : ''}`;
-  const ghBody = r && r.state === 'loading' ? '<span class="small">Recherche d\'une sauvegarde en ligne…</span>'
+  const ghBody = r && r.state === 'loading' ? '<span class="small">Looking for an online backup…</span>'
     : found ? `<div class="card" style="background:var(--soft);border:0;gap:6px">
-        <span style="font-size:16px;font-weight:700">Sauvegarde en ligne trouvée</span>
-        <span style="font-size:14px;color:#3B4A40">${n(r.rounds, 'partie')} · ${n(r.players, 'joueur')} · ${n(r.golfs, 'golf')}${r.at ? ' · modifiée le ' + fmtDT(r.at) : ''}</span>
-        <button type="button" class="btn" data-a="ghRestore">Récupérer cette sauvegarde</button>
-        ${canReplace(r.rounds) ? `<button type="button" class="link" style="font-size:14px;color:#6B7A70" data-a="ghPushNow">Remplacer par les données de ce téléphone</button>`
-          : '<span class="small">Ce téléphone n\'a aucune partie : il ne peut pas remplacer cette sauvegarde.</span>'}
+        <span style="font-size:16px;font-weight:700">Online backup found</span>
+        <span style="font-size:14px;color:#3B4A40">${n(r.rounds, 'round')} · ${n(r.players, 'player')} · ${n(r.golfs, 'golf')}${r.at ? ' · changed ' + fmtDT(r.at) : ''}</span>
+        <button type="button" class="btn" data-a="ghRestore">Get this backup</button>
+        ${canReplace(r.rounds) ? `<button type="button" class="link" style="font-size:14px;color:#6B7A70" data-a="ghPushNow">Replace with this phone's data</button>`
+          : '<span class="small">This phone has no rounds: it cannot replace this backup.</span>'}
         ${g.lastError && g.lastError !== GH_EXISTS && g.lastError !== GH_EMPTY ? `<span class="badge err" style="align-self:flex-start">⚠ ${esc(g.lastError)}</span>` : ''}</div>`
     : `${syncLine}
-        <button type="button" class="btn sec" data-a="ghPushNow">Synchroniser maintenant</button>`;
+        <button type="button" class="btn sec" data-a="ghPushNow">Sync now</button>`;
   return `<main>
-    <div class="between"><h1>Sauvegarde</h1><a href="#/" class="link">← Accueil</a></div>
+    <div class="between"><h1>Backup</h1><a href="#/" class="link">← Home</a></div>
 
     <div class="card" style="background:var(--soft);border:0;gap:2px">
-      <span style="font-size:16px;font-weight:700">Tout est sur ce téléphone</span>
-      <span style="font-size:14px;color:#3B4A40">${DB.rounds.length} partie${DB.rounds.length > 1 ? 's' : ''} · ${DB.players.length} joueur${DB.players.length > 1 ? 's' : ''} · ${DB.golfs.length} golf${DB.golfs.length > 1 ? 's' : ''} · ${DB.courses.length} parcours. Supprimer l'icône de l'app efface ces données : garde une sauvegarde.</span>
+      <span style="font-size:16px;font-weight:700">Everything is on this phone</span>
+      <span style="font-size:14px;color:#3B4A40">${DB.rounds.length} round${DB.rounds.length > 1 ? 's' : ''} · ${DB.players.length} player${DB.players.length > 1 ? 's' : ''} · ${DB.golfs.length} golf${DB.golfs.length > 1 ? 's' : ''} · ${DB.courses.length} course${DB.courses.length > 1 ? 's' : ''}. Deleting the app icon erases this data: keep a backup.</span>
     </div>
     <div class="card">
-      <span class="cap">Dans Fichiers / iCloud Drive</span>
-      <div class="row"><label class="lbl" for="x-who">Données de</label>${playerSelect('x-who', ui.exportWho, 'exportWho', true)}</div>
-      <button type="button" class="btn" style="min-height:52px;font-size:17px;border-radius:12px" data-a="exportData">Exporter les données</button>
-      <span class="small">${ui.exportWho === 'all' ? allHelp : 'Parties et statistiques de ce joueur seulement, pour les partager. Ne remplace pas une sauvegarde complète.'}</span>
+      <span class="cap">In Files / iCloud Drive</span>
+      <div class="row"><label class="lbl" for="x-who">Data of</label>${playerSelect('x-who', ui.exportWho, 'exportWho', true)}</div>
+      <button type="button" class="btn" style="min-height:52px;font-size:17px;border-radius:12px" data-a="exportData">Export data</button>
+      <span class="small">${ui.exportWho === 'all' ? allHelp : 'This player\'s rounds and statistics only, to share them. Not a full backup.'}</span>
     </div>
     <div class="card">
-      <span class="cap">Sauvegarde en ligne</span>
+      <span class="cap">Online backup</span>
         <div class="g2">
-          <div class="field"><label class="lbl" for="gh-owner">Compte</label><input id="gh-owner" class="inp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ex. jamesdupont" value="${esc(g.owner)}" data-c="ghOwner" data-in="ghOwner"></div>
-          <div class="field"><label class="lbl" for="gh-repo">Dossier privé</label><input id="gh-repo" class="inp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="golf-sauvegarde" value="${esc(g.repo)}" data-c="ghRepo" data-in="ghRepo"></div>
+          <div class="field"><label class="lbl" for="gh-owner">Account</label><input id="gh-owner" class="inp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="e.g. jamessmith" value="${esc(g.owner)}" data-c="ghOwner" data-in="ghOwner"></div>
+          <div class="field"><label class="lbl" for="gh-repo">Private folder</label><input id="gh-repo" class="inp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="golf-sauvegarde" value="${esc(g.repo)}" data-c="ghRepo" data-in="ghRepo"></div>
         </div>
-        <div class="field"><label class="lbl" for="gh-token">Mot de passe</label><input id="gh-token" type="password" class="inp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="" value="${esc(g.token)}" data-c="ghToken" data-in="ghToken"></div>
-        <div class="between" style="gap:12px"><span><span style="font-size:16px;font-weight:600">Sauvegarde automatique</span><br>
-          <span class="small">Synchronise cet appareil avec la sauvegarde en ligne</span></span>
-          <button type="button" class="switch${g.auto ? ' on' : ''}" role="switch" aria-checked="${g.auto}" aria-label="Sauvegarde automatique" data-a="ghAuto"><span></span></button></div>
+        <div class="field"><label class="lbl" for="gh-token">Password</label><input id="gh-token" type="password" class="inp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="" value="${esc(g.token)}" data-c="ghToken" data-in="ghToken"></div>
+        <div class="between" style="gap:12px"><span><span style="font-size:16px;font-weight:600">Automatic backup</span><br>
+          <span class="small">Syncs this device with the online backup</span></span>
+          <button type="button" class="switch${g.auto ? ' on' : ''}" role="switch" aria-checked="${g.auto}" aria-label="Automatic backup" data-a="ghAuto"><span></span></button></div>
         ${undoInGh ? undoCard : ''}
         ${ghBody}
-        <span class="small">Le mot de passe reste sur cet appareil ; il n'est jamais inclus dans les sauvegardes. Chaque appareil synchronisé en a besoin.</span>
+        <span class="small">The password stays on this device and is never included in backups. Each synced device needs it.</span>
     </div>
     ${undo && !undoInGh ? undoCard : ''}
-    <button type="button" class="btn sec" data-a="importFile">Importer mes données</button>
-    <button type="button" class="btn sec" data-a="ghRestore"${ghReady() ? '' : ' disabled'}>Restaurer depuis la sauvegarde</button>
+    <button type="button" class="btn sec" data-a="importFile">Import my data</button>
+    <button type="button" class="btn sec" data-a="ghRestore"${ghReady() ? '' : ' disabled'}>Restore from backup</button>
   </main>`;
 };
-function notFound() { return `<main><h1>Introuvable</h1><div class="empty">Cette partie n'existe plus.</div><a href="#/" class="btn">Accueil</a></main>`; }
+function notFound() { return `<main><h1>Not found</h1><div class="empty">This item no longer exists.</div><a href="#/" class="btn">Home</a></main>`; }
 
 /* ============================================================
    ACTIONS
@@ -1427,7 +1462,7 @@ const num = (el, k = 'i') => Number(el.dataset[k]);
 /* accueil / nouvelle partie */
 function needProfile() {
   if (hasProfile()) return false;
-  toast('Crée d\'abord ton profil'); A.createProfile(); return true;
+  toast('Create your profile first'); A.createProfile(); return true;
 }
 A.createProfile = () => {
   if (DB.players[0]) ui.playerSel = DB.players[0].id;
@@ -1491,11 +1526,11 @@ CH.slotPlayer = el => setSlotPlayer(el, el.value);
 A.slotPick = el => setSlotPlayer(el, el.dataset.v);
 CH.slotTee = el => { slotOf(el).tee = el.value; render(); };
 CH.slotSex = el => { slotOf(el).sex = el.value; render(); };
-A.slotAdd = () => { ui.draft.slots.push({ playerId: '', tee: 'Jaune', sex: 'H', picking: true }); render(); };
+A.slotAdd = () => { ui.draft.slots.push({ playerId: '', tee: 'Yellow', sex: 'H', picking: true }); render(); };
 A.slotRemove = el => { if (el.dataset.k === 'x') ui.addSlot = null; else ui.draft.slots.splice(num(el), 1); render(); };
 A.addSlot = () => {
   const rt = route(), inEdit = rt.name === 'corriger';
-  ui.addSlot = { roundId: rt.id, inEdit, playerId: '', tee: 'Jaune', sex: 'H', picking: true };
+  ui.addSlot = { roundId: rt.id, inEdit, playerId: '', tee: 'Yellow', sex: 'H', picking: true };
   render();
 };
 A.addConfirm = () => {
@@ -1505,7 +1540,7 @@ A.addConfirm = () => {
   ui.addSlot = null;
   if (inEdit) { ui.edit.who = r.players.length - 1; }
   else { r.updatedAt = Date.now(); save(); }
-  toast(P(s.playerId).name + ' ajouté à la partie'); render();
+  toast(P(s.playerId).name + ' added to the round'); render();
 };
 A.toggleIndex = el => {
   const r = R(route().id), rp = r.players[num(el, 'p')];
@@ -1515,7 +1550,7 @@ A.toggleIndex = el => {
 A.startRound = () => {
   const d = ui.draft;
   const slots = d.slots.filter(s => P(s.playerId));
-  if (!slots.length) { toast('Choisis au moins un joueur.'); return; }
+  if (!slots.length) { toast('Choose at least one player.'); return; }
   const course = C(d.courseId);
   const mode = course && course.holes === 9 ? '9' : d.mode;
   const holes = holesFor(course, mode);
@@ -1549,7 +1584,7 @@ A.setPar = el => {
 A.parModify = () => {
   const r = curRound(), h = curHole(r), c = C(r.courseId);
   const n = DB.rounds.filter(x => x.courseId === c.id).length;
-  if (!confirm(`Modifier le par du trou ${r.holes[h].n} change la fiche du parcours « ${c.name} » et ses ${n} partie${n > 1 ? 's' : ''}, celle-ci comprise : écarts au par, scores nets, points Stableford et différentiels sont recalculés. Continuer ?`)) return;
+  if (!confirm(`Changing the par of hole ${r.holes[h].n} changes the course "${c.name}" and its ${n} round${n > 1 ? 's' : ''}, this one included: scores to par, net scores, Stableford points and differentials are recalculated. Continue?`)) return;
   ui.parEdit = r.id + ':' + h; render();
 };
 A.stroke = el => {
@@ -1584,7 +1619,7 @@ function detailEdit(el, fn) {
 }
 A.shotAdd = el => detailEdit(el, (r, h, pi, rp, sh) => {
   const c = el.dataset.c;
-  sh.push(c === 'pen' ? { c: 'Pénalité', pen: true } : { c: clubsOf(P(rp.playerId))[Number(c)].name, q: null });
+  sh.push(c === 'pen' ? { c: 'Penalty', pen: true } : { c: clubsOf(P(rp.playerId))[Number(c)].name, q: null });
   ui.selShot = { key: r.id + ':' + h + ':' + pi, i: sh.length - 1 };
 });
 A.shotSel = el => { const r = curRound(); ui.selShot = { key: r.id + ':' + curHole(r) + ':' + num(el, 'p'), i: num(el, 'i') }; render(); };
@@ -1599,14 +1634,14 @@ A.shotDel = el => detailEdit(el, (r, h, pi, rp, sh) => {
 });
 A.detailToggle = el => {
   const r = curRound(), rp = r.players[num(el, 'p')];
-  if (rp.detail) { if (!confirm('Passer en saisie simple ? Les coups déjà notés sont gardés, mais le score se saisira de nouveau avec + et −.')) return; rp.detail = false; }
+  if (rp.detail) { if (!confirm('Switch to simple entry? Shots already recorded are kept, but the score will again be entered with + and −.')) return; rp.detail = false; }
   else rp.detail = true;
   r.updatedAt = Date.now(); save(); render();
 };
 A.finishRound = () => {
   const r = curRound();
   const missing = r.holes.filter((_, i) => r.players.some(p => p.scores[i] == null)).length;
-  if (missing && !confirm(`Il manque des scores sur ${missing} trou${missing > 1 ? 's' : ''}. Terminer quand même ?`)) return;
+  if (missing && !confirm(`Scores are missing on ${missing} hole${missing > 1 ? 's' : ''}. Finish anyway?`)) return;
   r.finished = true; r.updatedAt = Date.now(); save();
   go('#/carte/' + r.id);
   if (ghAutoOn()) ghSync();
@@ -1630,7 +1665,7 @@ CH.eDate = el => { if (el.value) ui.edit.r.date = el.value; };
 CH.eCourse = el => {
   const r = ui.edit.r;
   const c = C(el.value);
-  if (c && c.holes === 9 && r.holes.length === 18 && !confirm('Ce parcours n\'a que 9 trous : les scores des trous 10 à 18 seront retirés. Continuer ?')) { el.value = r.courseId || ''; return; }
+  if (c && c.holes === 9 && r.holes.length === 18 && !confirm('This course has only 9 holes: scores for holes 10 to 18 will be removed. Continue?')) { el.value = r.courseId || ''; return; }
   applyCourse(r, el.value); render();
 };
 CH.ePar = el => {
@@ -1651,15 +1686,15 @@ A.editSave = () => {
   if (i < 0) return;
   e.r.finished = true; e.r.updatedAt = Date.now();
   DB.rounds[i] = e.r; ui.edit = null; save();
-  toast('Partie enregistrée');
+  toast('Round saved');
   go('#/carte/' + e.id);
   if (ghAutoOn()) ghSync();
 };
 A.deleteRound = () => {
-  if (!confirm('Supprimer définitivement cette partie ?')) return;
+  if (!confirm('Delete this round permanently?')) return;
   const id = route().id;
   DB.rounds = DB.rounds.filter(r => r.id !== id); ui.edit = null; save();
-  toast('Partie supprimée'); go('#/historique'); if (ghAutoOn()) ghSync();
+  toast('Round deleted'); go('#/historique'); if (ghAutoOn()) ghSync();
 };
 
 /* joueurs */
@@ -1669,15 +1704,15 @@ function ownClubs(p) { if (!p.clubs || !p.clubs.length) p.clubs = clubsOf(p).map
 A.pDetailed = () => { const p = playerTarget(); p.detailed = !p.detailed; playerChanged(); render(); };
 CH.clubName = el => { const p = playerTarget(), c = ownClubs(p)[num(el, 'i')], v = el.value.trim(); if (!c) return; if (v) { c.name = v; playerChanged(); } else el.value = c.name; };
 CH.clubObj = el => { const p = playerTarget(), c = ownClubs(p)[num(el, 'i')]; if (!c) return; c.obj = el.value.trim(); playerChanged(); };
-A.clubDel = el => { const p = playerTarget(), cl = ownClubs(p); if (cl.length <= 1) return toast('Garde au moins un club.'); cl.splice(num(el, 'i'), 1); playerChanged(); render(); };
-A.clubAdd = () => { const p = playerTarget(); ownClubs(p).push({ name: 'Nouveau club', obj: '' }); playerChanged(); render(); };
+A.clubDel = el => { const p = playerTarget(), cl = ownClubs(p); if (cl.length <= 1) return toast('Keep at least one club.'); cl.splice(num(el, 'i'), 1); playerChanged(); render(); };
+A.clubAdd = () => { const p = playerTarget(); ownClubs(p).push({ name: 'New club', obj: '' }); playerChanged(); render(); };
 function playerChanged() { if (ui.playerSel !== '__new') { save(); schedulePush(); } }
 CH.pName = el => { const p = playerTarget(), v = el.value.trim(); if (v) { p.name = v; delete p.blank; playerChanged(); } else el.value = p.name; };
 CH.pIndex = el => {
   const p = playerTarget(), v = parseNum(el.value);
   if (el.value.trim() === '') p.index = null;
   else if (v != null && v >= -10 && v <= 54) p.index = Math.round(v * 10) / 10;
-  else toast('Index entre -10 et 54');
+  else toast('Index between -10 and 54');
   el.value = p.index == null ? '' : f1(p.index); playerChanged();
 };
 CH.pSex = el => { playerTarget().sex = el.value; playerChanged(); };
@@ -1686,23 +1721,23 @@ A.playerCreate = () => {
   const d = ui.playerDraft;
   const nameEl = document.getElementById('p-name');
   if (nameEl && nameEl.value.trim()) d.name = nameEl.value.trim();
-  if (!d.name) { toast('Indique un nom.'); return; }
+  if (!d.name) { toast('Enter a name.'); return; }
   const first = !DB.players.length;
   const p = { id: uid(), name: d.name, index: d.index, sex: d.sex, tee: d.tee };
   DB.players.push(p); save(); schedulePush();
   ui.playerSel = p.id; ui.playerDraft = null;
-  if (first) { toast('Profil créé'); go('#/'); } else { toast(p.name + ' ajouté'); render(); }
+  if (first) { toast('Profile created'); go('#/'); } else { toast(p.name + ' added'); render(); }
 };
 A.playerStats = () => { ui.statsWho = ui.playerSel; go('#/stats'); };
 A.playerDelete = () => {
   const p = P(ui.playerSel);
   if (p === DB.players[0]) {
     // Joueur 1 : la fiche reste, effacée et renommée « Joueur 1 »
-    if (!confirm(`Effacer la fiche de ${p.name} ? Elle redevient « Joueur 1 », sans index. Ses parties restent dans l'historique.`)) return;
-    Object.assign(p, { name: 'Joueur 1', index: null, sex: 'H', tee: 'Jaune', blank: true });
+    if (!confirm(`Clear ${p.name}'s profile? It becomes "Player 1" again, without an index. Their rounds stay in the history.`)) return;
+    Object.assign(p, { name: 'Player 1', index: null, sex: 'H', tee: 'Yellow', blank: true });
     save(); schedulePush(); render(); return;
   }
-  if (!confirm(`Supprimer ${p.name} ? Ses parties restent dans l'historique.`)) return;
+  if (!confirm(`Delete ${p.name}? Their rounds stay in the history.`)) return;
   DB.players = DB.players.filter(x => x.id !== p.id); ui.playerSel = null; save(); schedulePush(); render();
 };
 
@@ -1723,7 +1758,7 @@ A.spotRate = el => { const x = curGolf()[el.dataset.kind][num(el)], n = Number(e
 A.spotAdd = el => { const k = el.dataset.kind; curGolf()[k].push(spot(k === 'practices' ? 'Practice' : 'Restaurant')); changed(); render(); };
 A.spotDel = el => {
   const list = curGolf()[el.dataset.kind], x = list[num(el)];
-  if (!confirm(`Supprimer « ${x.name} » ?`)) return;
+  if (!confirm(`Delete "${x.name}"?`)) return;
   list.splice(num(el), 1); changed(); render();
 };
 CH.golfStatsWho = el => { ui.golfStatsWho = el.value; render(); };
@@ -1734,12 +1769,12 @@ A.cHoles = el => {
   c.holes = v; ui.courseHalf = 0; courseChanged(el); render();
 };
 A.cHalf = el => { ui.courseHalf = Number(el.dataset.v); render(); };
-A.teeAdd = el => { const c = courseTarget(el); c.tees.push({ color: c.tees.length ? 'Rouge' : 'Jaune', sex: c.tees.length ? 'F' : 'H', sss: null, slope: null }); courseChanged(el); render(); };
+A.teeAdd = el => { const c = courseTarget(el); c.tees.push({ color: c.tees.length ? 'Red' : 'Yellow', sex: c.tees.length ? 'F' : 'H', sss: null, slope: null }); courseChanged(el); render(); };
 A.teeDel = el => { const c = courseTarget(el); c.tees.splice(num(el), 1); courseChanged(el); render(); };
 CH.tColor = el => { courseTarget(el).tees[num(el)].color = el.value; el.style.backgroundColor = TEE_BG[el.value] || '#fff'; courseChanged(el); };
 CH.tSex = el => { courseTarget(el).tees[num(el)].sex = el.value; courseChanged(el); };
 CH.tSss = el => { const t = courseTarget(el).tees[num(el)], v = parseNum(el.value); t.sss = v != null && v > 20 && v < 90 ? Math.round(v * 10) / 10 : null; el.value = t.sss == null ? '' : f1(t.sss); courseChanged(el); };
-CH.tSlope = el => { const t = courseTarget(el).tees[num(el)], v = parseInt2(el.value); t.slope = v != null && v >= 55 && v <= 155 ? v : null; el.value = t.slope ?? ''; if (el.value === '' && v != null) toast('Slope entre 55 et 155'); courseChanged(el); };
+CH.tSlope = el => { const t = courseTarget(el).tees[num(el)], v = parseInt2(el.value); t.slope = v != null && v >= 55 && v <= 155 ? v : null; el.value = t.slope ?? ''; if (el.value === '' && v != null) toast('Slope between 55 and 155'); courseChanged(el); };
 A.parOpen = el => { const k = el.dataset.cid + ':' + num(el); ui.parPick = ui.parPick === k ? null : k; render(); };
 A.parSet = el => {
   const c = courseTarget(el), i = num(el), v = Number(el.dataset.v);
@@ -1747,7 +1782,7 @@ A.parSet = el => {
   if (c.pars[i] === v) { render(); return; }
   if (el.dataset.cid !== 'draft') {
     const n = DB.rounds.filter(r => r.courseId === c.id && r.holes.some(h => h.n === i + 1 && h.par != null)).length;
-    if (n && !confirm(`Ce par change aussi dans les ${n} partie${n > 1 ? 's' : ''} déjà jouée${n > 1 ? 's' : ''} sur ce parcours : écarts au par, scores nets, points Stableford et différentiels sont recalculés. Continuer ?`)) { render(); return; }
+    if (n && !confirm(`This par also changes in the ${n} round${n > 1 ? 's' : ''} already played on this course: scores to par, net scores, Stableford points and differentials are recalculated. Continue?`)) { render(); return; }
     setCoursePar(c, i + 1, v); courseChanged(el);
   } else c.pars[i] = v;
   render();
@@ -1761,12 +1796,12 @@ IN.gNotes = el => { curGolf().notes = el.value; debounced(); };
 CH.courseStatsWho = el => { ui.courseStatsWho = el.value; render(); };
 A.courseDelete = () => {
   const c = C(route().id), g = G(c.golfId);
-  if (!confirm(`Supprimer le parcours « ${c.name} » ? Les parties déjà jouées restent dans l'historique.`)) return;
+  if (!confirm(`Delete the course "${c.name}"? Rounds already played stay in the history.`)) return;
   DB.courses = DB.courses.filter(x => x.id !== c.id); changed(); go('#/golf/' + g.id);
 };
 A.golfDelete = () => {
   const g = curGolf(), n = coursesOf(g.id).length;
-  if (!confirm(`Supprimer le golf « ${g.name} » et ses ${n} parcours ? Les parties déjà jouées restent dans l'historique.`)) return;
+  if (!confirm(`Delete the golf "${g.name}" and its ${n} course${n > 1 ? 's' : ''}? Rounds already played stay in the history.`)) return;
   DB.golfs = DB.golfs.filter(x => x.id !== g.id); DB.courses = DB.courses.filter(c => c.golfId !== g.id);
   changed(); go('#/golfs');
 };
@@ -1779,7 +1814,7 @@ A.courseCancel = () => { const gid = ui.courseDraft && ui.courseDraft.golfId; ui
 function createCourse(golfId) {
   const d = ui.courseDraft, n = document.getElementById('c-name-draft');
   if (n) d.name = n.value.trim();
-  const c = Object.assign(clone(d), { id: uid(), golfId, name: d.name || 'Parcours ' + (coursesOf(golfId).length + 1) });
+  const c = Object.assign(clone(d), { id: uid(), golfId, name: d.name || 'Course ' + (coursesOf(golfId).length + 1) });
   DB.courses.push(c);
   return c;
 }
@@ -1792,14 +1827,14 @@ A.golfCreate = () => {
   const n = document.getElementById('gd-name'), a = document.getElementById('gd-addr');
   if (n) ui.golfDraft.name = n.value.trim();
   if (a) ui.golfDraft.address = a.value.trim();
-  if (!ui.golfDraft.name) { toast('Indique le nom du golf.'); return; }
+  if (!ui.golfDraft.name) { toast('Enter the golf name.'); return; }
   const g = newGolf(ui.golfDraft.name); g.address = ui.golfDraft.address;
   DB.golfs.push(g);
   const c = createCourse(g.id);
   if (ui.courseReturn === 'golfs') ui.courseReturn = 'golf';
-  afterCreate(c); toast('Golf ajouté');
+  afterCreate(c); toast('Golf added');
 };
-A.courseCreate = () => { const c = createCourse(ui.courseDraft.golfId); afterCreate(c); toast('Parcours ajouté'); };
+A.courseCreate = () => { const c = createCourse(ui.courseDraft.golfId); afterCreate(c); toast('Course added'); };
 
 /* stats */
 CH.statsWho = el => { ui.statsWho = el.value; render(); };
@@ -1847,10 +1882,10 @@ document.getElementById('importFile').addEventListener('change', async e => {
   if (!f) return;
   try {
     const d = JSON.parse(await f.text());
-    if (d && d.type === 'export-joueur') { alert('Ce fichier est l\'export d\'un seul joueur. Pour restaurer, choisis une sauvegarde « Tous les joueurs ».'); return; }
+    if (d && d.type === 'export-joueur') { alert('This file is a single player\'s export. To restore, choose an "All players" backup.'); return; }
     if (!isValidBackup(d)) throw new Error('format');
-    replaceDB(d, `${d.rounds.length} parties, ${d.players.length} joueurs, ${d.courses.length} parcours`);
-  } catch (err) { alert('Fichier illisible : ce n\'est pas une sauvegarde du Carnet de golf.'); }
+    replaceDB(d, `${d.rounds.length} rounds, ${d.players.length} players, ${d.courses.length} courses`);
+  } catch (err) { alert('Unreadable file: this is not a Golf Scorebook backup.'); }
 });
 const UNDO_KEY = 'carnet-golf-v1-avant-restauration', UNDO_DAYS = 7;
 function readUndo() {
@@ -1863,17 +1898,17 @@ function readUndo() {
 }
 A.undoRestore = () => {
   const u = readUndo(); if (!u) return;
-  if (!confirm(`Revenir aux données d'avant (${u.label.toLowerCase()} du ${fmtDT(u.at)}) ? Les données actuelles de ce téléphone seront remplacées.`)) return;
+  if (!confirm(`Go back to the previous data (${u.label === 'Import' ? 'import' : 'restore'} of ${fmtDT(u.at)})? This phone's current data will be replaced.`)) return;
   const cur = DB.settings.gh;
   DB = normalize(u.data);   // avec l'état de synchronisation d'avant : un téléphone jamais synchronisé n'écrase pas GitHub
   DB.settings.gh = Object.assign({}, DB.settings.gh, { auto: cur.auto, owner: cur.owner, repo: cur.repo, token: cur.token, path: cur.path, lastError: null });
   save(); localStorage.removeItem(UNDO_KEY);   // daté comme un import : l'annulation vaut aussi sur les autres appareils
   ui.edit = null; ui.draft = null; ui.ghRemote = null;
-  toast('Données d\'avant retrouvées'); go('#/');
+  toast('Previous data restored'); go('#/');
 };
 function replaceDB(d, desc, fromGh) {
-  if (!confirm(`Remplacer toutes les données de ce téléphone par cette sauvegarde (${desc}) ?`)) return;
-  try { localStorage.setItem(UNDO_KEY, JSON.stringify({ at: Date.now(), label: fromGh ? 'Restauration' : 'Import', data: DB })); } catch (e) {}
+  if (!confirm(`Replace all this phone's data with this backup (${desc})?`)) return;
+  try { localStorage.setItem(UNDO_KEY, JSON.stringify({ at: Date.now(), label: fromGh ? 'Restore' : 'Import', data: DB })); } catch (e) {}
   const gh = DB.settings.gh, lastExport = DB.settings.lastExport;
   DB = normalize(d);
   DB.settings.lastExport = Math.max(lastExport || 0, DB.settings.lastExport || 0) || null;
@@ -1881,9 +1916,10 @@ function replaceDB(d, desc, fromGh) {
   // Depuis GitHub : données identiques à GitHub, rien à dater. Import d'un fichier : il remplace tout, y compris
   // sur les autres appareils (save() date ses éléments et note comme supprimés ceux qu'il ne contient plus)
   if (fromGh) SNAP = snapshotOf(DB);
+  translateLegacy(DB);   // une ancienne sauvegarde en français : traduite et datée par save()
   save(); if (fromGh) DB.settings.gh.lastSyncChange = DB.meta.changedAt; persist();
   ui.edit = null; ui.draft = null; ui.ghRemote = null;
-  toast('Données restaurées'); go('#/');
+  toast('Data restored'); go('#/');
 }
 
 /* GitHub */
@@ -1892,11 +1928,11 @@ function b64encode(str) { const bytes = new TextEncoder().encode(str); let bin =
 function ghUrl() { const g = DB.settings.gh; return `${GH_API}/repos/${encodeURIComponent(g.owner.trim())}/${encodeURIComponent(g.repo.trim())}/contents/${g.path.split('/').map(encodeURIComponent).join('/')}`; }
 function ghHeaders(accept) { return { 'Authorization': 'Bearer ' + DB.settings.gh.token.trim(), 'Accept': accept || 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }; }
 function ghError(status) {
-  if (status === 401) return 'Mot de passe refusé (expiré ou mal copié)';
-  if (status === 403) return 'Accès refusé par la sauvegarde en ligne';
-  if (status === 404) return 'Dossier introuvable, ou non autorisé pour ce mot de passe';
-  if (status === 409 || status === 422) return 'Conflit d\'enregistrement, nouvelle tentative au prochain envoi';
-  return 'Erreur de la sauvegarde en ligne (' + status + ')';
+  if (status === 401) return 'Password refused (expired or mistyped)';
+  if (status === 403) return 'Access refused by the online backup';
+  if (status === 404) return 'Folder not found, or not allowed for this password';
+  if (status === 409 || status === 422) return 'Save conflict, will retry on next sync';
+  return 'Online backup error (' + status + ')';
 }
 // GitHub configuré (compte, dépôt, jeton) ; la synchronisation automatique dépend en plus de « auto »
 const ghReady = () => { const g = DB.settings.gh; return !!(g.token.trim() && g.owner.trim() && g.repo.trim()); };
@@ -1904,9 +1940,9 @@ const ghAutoOn = () => ghReady() && DB.settings.gh.auto;
 let ghBusy = null, ghAgain = false;
 // Une sauvegarde qui a des parties ne peut pas être remplacée par un téléphone qui n'en a aucune
 const canReplace = remoteRounds => DB.rounds.length > 0 || remoteRounds === 0;
-const GH_EMPTY = 'Ce téléphone n\'a aucune partie : il ne peut pas remplacer la sauvegarde en ligne, qui en contient. « Récupérer cette sauvegarde » pour la retrouver ici';
+const GH_EMPTY = 'This phone has no rounds: it cannot replace the online backup, which has some. Use "Get this backup" to bring it here';
 function b64decode(s) { const bin = atob(s.replace(/\s/g, '')); return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))); }
-const fmtDT = t => new Date(t).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+const fmtDT = t => new Date(t).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' });
 // Contenu de la sauvegarde GitHub, cherché tant que ce téléphone ne s'est jamais synchronisé
 async function ghProbe() {
   const g = DB.settings.gh;
@@ -1922,9 +1958,9 @@ async function ghProbe() {
     else {
       const d = JSON.parse(await r.text());
       res = isValidBackup(d) ? { key, state: 'found', rounds: d.rounds.length, players: d.players.length, golfs: (d.golfs || d.courses || []).length, at: d.meta && d.meta.changedAt }
-        : { key, state: 'error', msg: 'La sauvegarde en ligne n\'est pas valide' };
+        : { key, state: 'error', msg: 'The online backup is not valid' };
     }
-  } catch (e) { res = { key, state: 'error', msg: e instanceof TypeError ? 'Réseau indisponible' : e.message }; }
+  } catch (e) { res = { key, state: 'error', msg: e instanceof TypeError ? 'Network unavailable' : e.message }; }
   if (ui.ghRemote && ui.ghRemote.key !== key) return;   // réglages changés pendant la recherche
   ui.ghRemote = res;
   if (res.state === 'error') DB.settings.gh.lastError = res.msg;
@@ -1933,7 +1969,7 @@ async function ghProbe() {
 }
 let probeT;
 function scheduleProbe() { ui.ghRemote = null; clearTimeout(probeT); probeT = setTimeout(() => { if (route().name === 'sauvegarde') ghProbe(); }, 700); }
-const GH_EXISTS = 'Une sauvegarde en ligne existe déjà : « Récupérer cette sauvegarde » pour la retrouver ici, ou « Remplacer » pour la remplacer';
+const GH_EXISTS = 'An online backup already exists: "Get this backup" to bring it here, or "Replace" to replace it';
 // Lit golf-data.json sur GitHub : { sha, data } ; data = null si le fichier n'existe pas
 async function ghRead() {
   const head = await fetch(ghUrl(), { headers: ghHeaders(), cache: 'no-store' });
@@ -1947,11 +1983,11 @@ async function ghRead() {
     text = await raw.text();
   }
   let data; try { data = JSON.parse(text); } catch (e) { data = undefined; }
-  if (!isValidBackup(data)) throw new Error('La sauvegarde en ligne n\'est pas valide : rien n\'a été envoyé');
+  if (!isValidBackup(data)) throw new Error('The online backup is not valid: nothing was sent');
   return { sha: meta.sha, data };
 }
 async function ghWrite(sha) {
-  const body = { message: 'Sauvegarde du ' + new Date().toLocaleString('fr-FR'), content: b64encode(JSON.stringify(backupSnapshot(), null, 1)) };
+  const body = { message: 'Backup of ' + new Date().toLocaleString('en-GB'), content: b64encode(JSON.stringify(backupSnapshot(), null, 1)) };
   if (sha) body.sha = sha;
   const put = await fetch(ghUrl(), { method: 'PUT', headers: Object.assign(ghHeaders(), { 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
   if (put.status === 409 || put.status === 422) return false;   // le fichier a changé entre la lecture et l'envoi
@@ -1960,16 +1996,18 @@ async function ghWrite(sha) {
 }
 // Applique au téléphone le résultat d'une fusion, sans le dater à nouveau
 function applyMerged(m) {
-  SYNC_COLS.forEach(k => { DB[k] = m[k]; });
+  SYNC_COLS.forEach(k => { DB[k] = clone(m[k]); });   // copie : la fusion partage ses objets avec la version de GitHub
   DB.deleted = m.deleted;
   normalize(DB);   // un parcours dont le golf a été supprimé ailleurs retrouve un golf
   SNAP = snapshotOf(DB);
+  // reçu en français d'un appareil pas encore à jour : traduit et daté, renvoyé dans la foulée
+  if (translateLegacy(DB)) SNAP = stampChanges(DB, SNAP, Date.now());
   DB.meta.changedAt = Date.now();
 }
 const inputFocused = () => { const a = document.activeElement; return a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName); };
 // Synchronisation : récupère les modifications faites ailleurs, les fusionne avec celles du téléphone, envoie le résultat
 async function ghSync(manual) {
-  if (!ghReady()) { if (manual) toast('Renseigne le compte, le dossier privé et le mot de passe.'); return; }
+  if (!ghReady()) { if (manual) toast('Enter the account, private folder and password.'); return; }
   if (ghBusy) { ghAgain = true; return ghBusy; }
   lastSyncTry = Date.now();
   ghBusy = (async () => {
@@ -1977,14 +2015,14 @@ async function ghSync(manual) {
     ui.sync = 'pending'; refreshSyncUI();
     let pulled = false;
     try {
-      if (!navigator.onLine) throw new Error('Pas de connexion : synchronisation au retour du réseau');
+      if (!navigator.onLine) throw new Error('No connection: will sync when the network is back');
       for (let attempt = 1; ; attempt++) {
         const { sha, data: remote } = await ghRead();
         // Téléphone jamais synchronisé face à une sauvegarde existante : ne jamais l'écraser sans le demander
         if (sha && !g.lastSync) {
           if (!canReplace(remote.rounds.length)) throw new Error(GH_EMPTY);
           if (!manual) throw new Error(GH_EXISTS);
-          if (!confirm('Une sauvegarde en ligne existe déjà. La remplacer par les données de ce téléphone ?\n\nPour la récupérer sur ce téléphone : Annuler, puis « Récupérer cette sauvegarde ».')) {
+          if (!confirm('An online backup already exists. Replace it with this phone\'s data?\n\nTo get it on this phone: Cancel, then "Get this backup".')) {
             g.lastError = GH_EXISTS; ui.sync = null; persist(); refreshSyncUI(); return;
           }
           // Remplacer : ce qui était sur GitHub et n'est pas sur ce téléphone est noté supprimé,
@@ -2000,13 +2038,13 @@ async function ghSync(manual) {
         }
         const changeAt = DB.meta.changedAt;   // une modification faite pendant l'envoi repartira au prochain passage
         if (await ghWrite(sha)) { g.lastSyncChange = changeAt; break; }
-        if (attempt >= 3) throw new Error('Conflit d\'enregistrement répété, nouvel essai plus tard');
+        if (attempt >= 3) throw new Error('Repeated save conflict, will retry later');
       }
       g.lastSync = Date.now(); g.lastError = null; ui.sync = 'ok';
-      if (manual) toast(pulled ? 'Synchronisé : modifications d\'un autre appareil récupérées' : 'Synchronisé avec la sauvegarde en ligne');
-      else if (pulled) toast('Mis à jour depuis un autre appareil');
+      if (manual) toast(pulled ? 'Synced: changes from another device received' : 'Synced with the online backup');
+      else if (pulled) toast('Updated from another device');
     } catch (e) {
-      g.lastError = e instanceof TypeError ? 'Réseau indisponible : nouvel essai au retour du réseau' : e.message; ui.sync = 'error';
+      g.lastError = e instanceof TypeError ? 'Network unavailable: will retry when the network is back' : e.message; ui.sync = 'error';
       if (manual) toast(g.lastError);
     }
     persist();
@@ -2035,9 +2073,9 @@ A.ghRestore = async () => {
     const res = await fetch(ghUrl(), { headers: ghHeaders('application/vnd.github.raw+json'), cache: 'no-store' });
     if (!res.ok) throw new Error(ghError(res.status));
     const d = JSON.parse(await res.text());
-    if (!isValidBackup(d)) throw new Error('La sauvegarde en ligne n\'est pas valide');
-    replaceDB(d, `${d.rounds.length} parties, ${d.players.length} joueurs, ${d.courses.length} parcours`, true);
-  } catch (e) { alert(e instanceof TypeError ? 'Réseau indisponible.' : e.message); }
+    if (!isValidBackup(d)) throw new Error('The online backup is not valid');
+    replaceDB(d, `${d.rounds.length} rounds, ${d.players.length} players, ${d.courses.length} courses`, true);
+  } catch (e) { alert(e instanceof TypeError ? 'Network unavailable.' : e.message); }
 };
 
 /* ============================================================
@@ -2056,6 +2094,7 @@ window.addEventListener('online', () => { if (ghAutoOn()) ghSync(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ghAutoOn() && Date.now() - lastSyncTry > 15000) ghSync(); });
 setInterval(() => { if (document.visibilityState === 'visible' && ghAutoOn() && DB.settings.gh.lastSync) ghSync(); }, 120000);
 
+if (translateLegacy(DB)) save();   // données de la v1.5.1 (en français) : traduites une fois, datées et synchronisées
 render();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 if (ghAutoOn()) setTimeout(() => ghSync(), 1500);

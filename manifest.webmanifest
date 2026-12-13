@@ -1,8 +1,8 @@
 {
-  "name": "Carnet de golf",
+  "name": "Golf Scorebook",
   "short_name": "Golf",
-  "description": "Scores, joueurs, terrains et statistiques de golf.",
-  "lang": "fr",
+  "description": "Golf scores, players, courses and statistics.",
+  "lang": "en",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
