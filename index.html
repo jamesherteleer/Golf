@@ -198,7 +198,10 @@ nav.tabs a[href="#/"].on{color:var(--g)}
 .club[disabled]{opacity:.45}
 .score.sm{min-width:88px;align-items:center}
 .score.sm .n{font-size:40px}
-.clubt{display:grid;grid-template-columns:1.6fr .8fr 1fr 1fr;gap:6px 8px;font-size:14px}
+.clubt{display:flex;flex-direction:column;gap:6px;font-size:14px}
+.clubt .r{display:grid;grid-template-columns:1.6fr .8fr 1fr 1fr;gap:8px;align-items:center;color:var(--ink)}
+a.r{min-height:36px;border-top:1px solid var(--line2);padding-top:6px}
+.clubt.eff .r{grid-template-columns:1.6fr .8fr 1fr}
 .clubt .h{font-size:11px;font-weight:700;color:#9A9AA2;text-transform:uppercase;letter-spacing:.05em}
 .clubt span:not(.h){font-weight:600}
 .clubrow{display:grid;grid-template-columns:1fr 1.25fr 40px;gap:6px;align-items:center}
@@ -552,12 +555,13 @@ function clubStats(shots) {
   shots.forEach(x => { if (x.pen) return; const k = x.c; if (!m.has(k)) m.set(k, { c: k, n: 0, q: [] }); const e = m.get(k); e.n++; if (x.q) e.q.push(x.q); });
   return [...m.values()].map(e => ({ c: e.c, n: e.n, avg: e.q.length ? sum(e.q) / e.q.length : null, perfect: e.q.length ? e.q.filter(v => v === 1).length / e.q.length : null }));
 }
-function clubTable(rows, title, sub) {
+function clubTable(rows, title, sub, pid) {
   if (!rows.length) return '';
+  const cells = e => `<span>${esc(e.c)}</span><span>${e.n}</span><span class="q${e.avg == null ? 0 : Math.round(e.avg)}">${e.avg == null ? '—' : f1(e.avg)}</span><span>${e.perfect == null ? '—' : Math.round(e.perfect * 100) + ' %'}</span>`;
   return `<div class="card" style="gap:8px"><div class="between"><span style="font-size:16px;font-weight:700">${title}</span><span class="small">${sub}</span></div>
-    <div class="clubt"><span class="h">Club</span><span class="h">Coups</span><span class="h">Note moy.</span><span class="h">Parfaits</span>
-    ${rows.map(e => `<span>${esc(e.c)}</span><span>${e.n}</span><span class="q${e.avg == null ? 0 : Math.round(e.avg)}">${e.avg == null ? '—' : f1(e.avg)}</span><span>${e.perfect == null ? '—' : Math.round(e.perfect * 100) + ' %'}</span>`).join('')}</div>
-    <span class="small">Note : 1 parfait · 2 bien · 3 moins bien · 4 raté.</span></div>`;
+    <div class="clubt"><div class="r"><span class="h">Club</span><span class="h">Coups</span><span class="h">Note moy.</span><span class="h">Parfaits</span></div>
+    ${rows.map(e => pid ? `<a class="r" href="#/club/${encodeURIComponent(e.c)}?p=${pid}">${cells(e)}</a>` : `<div class="r">${cells(e)}</div>`).join('')}</div>
+    <span class="small">Note : 1 parfait · 2 bien · 3 moins bien · 4 raté.${pid ? ' Touche un club pour sa fiche.' : ''}</span></div>`;
 }
 function draftHoles(d) {
   const course = C(d.courseId);
@@ -1282,7 +1286,7 @@ VIEWS.stats = () => {
       <div class="tile"><span class="l">Index estimé</span><span class="v">${f1(s.idx)}</span><span class="s">${s.diffs.length} différentiel${s.diffs.length > 1 ? 's' : ''}</span></div>
     </div>
     ${chart}
-    ${clubTable(clubStats(s.list.flatMap(({ rp }) => rp.shots ? rp.shots.flat() : [])), 'Coups par club', s.list.filter(({ rp }) => rp.shots && rp.shots.some(x => x && x.length)).length + ' parties notées coup par coup')}
+    ${clubTable(clubStats(s.list.flatMap(({ rp }) => rp.shots ? rp.shots.flat() : [])), 'Coups par club', s.list.filter(({ rp }) => rp.shots && rp.shots.some(x => x && x.length)).length + ' parties notées coup par coup', ui.statsWho)}
     <div class="card">
       <span style="font-size:16px;font-weight:700">Répartition des trous</span>
       <div class="dist">${cat.map((n, i) => n ? `<span style="width:${(n / tot * 100).toFixed(1)}%;background:${D[i][1]}"></span>` : '').join('')}</div>
@@ -1295,6 +1299,60 @@ VIEWS.stats = () => {
       <div class="tile c"><span class="l">Putts/18</span><span class="v" style="font-size:24px">${puttN ? f0(puttSum / puttN * 18) : '—'}</span></div>
     </div>
     <span class="small">Index estimé : méthode WHS (meilleurs différentiels parmi les 20 dernières parties complètes avec SSS/Slope, minimum 3). Une partie de 9 trous compte en équivalent 18 trous si le joueur avait un index ce jour-là. Chaque partie peut être retirée du calcul sur sa carte de score. Indicatif : l'index officiel reste celui de la ffgolf.</span>
+  </main>${tabs('stats')}`;
+};
+// Fiche d'un club pour un joueur : chiffres, répartition des notes, évolution, effet sur le trou
+VIEWS.club = rt => {
+  const name = decodeURIComponent(rt.id || ''), pid = rt.params.get('p'), pl = P(pid);
+  if (!pl) return notFound();
+  const s = playerSummary(pid), used = [], byQ = { 1: [], 2: [], 3: [], 4: [] };
+  s.list.slice().sort((a, b) => a.r.date.localeCompare(b.r.date)).forEach(({ r, rp }) => {
+    if (!rp.shots) return;
+    const qs = [];
+    let n = 0;
+    rp.shots.forEach((sh, i) => (sh || []).forEach(x => {
+      if (x.c !== name || x.pen) return;
+      n++;
+      if (x.q) { qs.push(x.q); const h = r.holes[i], v = rp.scores[i]; if (h && h.par != null && v != null) byQ[x.q].push(v - h.par); }
+    }));
+    if (n) used.push({ r, n, qs });
+  });
+  const all = used.flatMap(u => u.qs), n = sum(used.map(u => u.n));
+  const back = `<div class="between"><a href="#/stats" class="link">← Stats</a><span class="small">${esc(pl.name)}</span></div>`;
+  if (!n) return `<main>${back}<h1>${esc(name)}</h1><div class="empty">Aucun coup noté avec ce club.</div></main>${tabs('stats')}`;
+  const obj = (clubsOf(pl).find(c => c.name === name) || {}).obj;
+  const cnt = [1, 2, 3, 4].map(q => all.filter(v => v === q).length), tot = all.length || 1;
+  const COL = { 1: '#1F7A4A', 2: '#5FA36F', 3: '#E3A93B', 4: '#D23F31' };
+  // évolution : note moyenne par partie (15 dernières parties notées) ; 1 en haut, car 1 = parfait
+  const series = used.filter(u => u.qs.length).slice(-15).map(u => ({ r: u.r, v: sum(u.qs) / u.qs.length }));
+  let chart = '';
+  if (series.length >= 2) {
+    const W = 326, H = 120, x = i => 24 + i * ((W - 34) / (series.length - 1)), y = v => 10 + (v - 1) * ((H - 20) / 3);
+    chart = `<div class="card" style="gap:6px"><div class="between"><span style="font-size:16px;font-weight:700">Note moyenne par partie</span><span class="small">plus haut = mieux</span></div>
+      <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Note moyenne sur les ${series.length} dernières parties, de ${f1(series[0].v)} à ${f1(series[series.length - 1].v)}">
+        ${[1, 2, 3, 4].map(v => `<line x1="20" y1="${y(v)}" x2="${W}" y2="${y(v)}" stroke="#EEF1EC"></line><text x="0" y="${y(v) + 4}" font-size="11" fill="#4A5A50">${v}</text>`).join('')}
+        <polyline fill="none" stroke="#1F7A4A" stroke-width="2.5" stroke-linejoin="round" points="${series.map((p, i) => `${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ')}"></polyline>
+        <circle cx="${x(series.length - 1)}" cy="${y(series[series.length - 1].v)}" r="5" fill="#C9973A"></circle></svg>
+      <span class="small">${series.length} dernières parties où ce club a été noté · ${dShort(series[0].r.date)} ${series[0].r.date.slice(0, 4)} → ${dShort(series[series.length - 1].r.date)} ${series[series.length - 1].r.date.slice(0, 4)}</span></div>`;
+  }
+  const effect = [1, 2, 3, 4].filter(q => byQ[q].length).map(q => `<div class="r"><span class="q${q}">${q} · ${QUAL[q]}</span><span>${byQ[q].length}</span><span>${sgn(Math.round(sum(byQ[q]) / byQ[q].length * 10) / 10).replace('.', ',')}</span></div>`).join('');
+  return `<main>
+    ${back}
+    <div class="col" style="gap:2px"><h1>${esc(name)}</h1>${obj ? `<span class="small">Objectif : ${esc(obj)}</span>` : ''}</div>
+    <div class="g4">
+      <div class="tile c"><span class="v">${n}</span><span class="l">Coups</span></div>
+      <div class="tile c"><span class="v">${all.length ? f1(sum(all) / all.length) : '—'}</span><span class="l">Note moy.</span></div>
+      <div class="tile c"><span class="v">${all.length ? Math.round(cnt[0] / tot * 100) + '%' : '—'}</span><span class="l">Parfaits</span></div>
+      <div class="tile c"><span class="v">${f1(n / used.length)}</span><span class="l">Par partie</span></div>
+    </div>
+    ${all.length ? `<div class="card" style="gap:8px"><span style="font-size:16px;font-weight:700">Répartition des notes</span>
+      <div class="dist">${cnt.map((c, i) => c ? `<span style="width:${(c / tot * 100).toFixed(1)}%;background:${COL[i + 1]}"></span>` : '').join('')}</div>
+      <div class="g2" style="gap:4px 12px">${cnt.map((c, i) => `<span class="row" style="gap:6px;font-size:14px"><span class="sw" style="background:${COL[i + 1]}"></span>${i + 1} · ${QUAL[i + 1]} <b>${Math.round(c / tot * 100)} %</b></span>`).join('')}</div>
+      <span class="small">${all.length} coup${all.length > 1 ? 's' : ''} noté${all.length > 1 ? 's' : ''} sur ${n}${all.length < n ? ' (les plus anciens n\'ont pas de note)' : ''}.</span></div>` : ''}
+    ${chart}
+    ${effect ? `<div class="card" style="gap:8px"><span style="font-size:16px;font-weight:700">Effet sur le trou</span>
+      <div class="clubt eff"><div class="r"><span class="h">Note du coup</span><span class="h">Trous</span><span class="h">Écart au par</span></div>${effect}</div>
+      <span class="small">Écart au par moyen des trous où ce club a reçu cette note.</span></div>` : ''}
   </main>${tabs('stats')}`;
 };
 
