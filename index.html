@@ -154,8 +154,6 @@ textarea.inp{line-height:1.4;resize:vertical}
 .sw{width:12px;height:12px;border-radius:3px;display:inline-block;flex-shrink:0}
 .toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 160px);transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:999px;font-size:15px;font-weight:600;z-index:10;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90%;text-align:center}
 .toast.show{opacity:1}
-.help{font-size:14px;color:var(--ink);line-height:1.45;background:var(--bg);border-radius:10px;padding:10px 12px}
-.help ol{margin:4px 0;padding-left:20px}
 .switch{width:56px;height:32px;border-radius:16px;border:0;padding:3px;display:flex;background:var(--in);justify-content:flex-start;flex-shrink:0}
 .switch.on{background:var(--g);justify-content:flex-end}
 .switch span{width:26px;height:26px;border-radius:13px;background:#fff;display:block}
@@ -1213,7 +1211,7 @@ VIEWS.stats = () => {
 /* ---------- Sauvegarde ---------- */
 VIEWS.sauvegarde = () => {
   const g = DB.settings.gh;
-  const allHelp = 'Sauvegarde complète (joueurs, golfs et parcours, parties), restaurable avec « Importer un fichier ».' + (DB.settings.lastExport ? ' Dernier export : ' + new Date(DB.settings.lastExport).toLocaleDateString('fr-FR') + '.' : '');
+  const allHelp = 'Sauvegarde complète (joueurs, golfs et parcours, parties), restaurable avec « Importer mes données ».' + (DB.settings.lastExport ? ' Dernier export : ' + new Date(DB.settings.lastExport).toLocaleDateString('fr-FR') + '.' : '');
   const syncLine = g.lastError ? `<span class="badge err" style="align-self:flex-start">⚠ ${esc(g.lastError)}</span>`
     : ui.sync === 'pending' ? '<span class="small">Synchronisation en cours…</span>'
     : g.lastSync ? `<span style="font-size:14px;color:var(--g);font-weight:600">✓ Dernière synchronisation : ${new Date(g.lastSync).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</span>` : '<span class="small">Pas encore de sauvegarde.</span>';
@@ -1228,9 +1226,9 @@ VIEWS.sauvegarde = () => {
   const r = !g.lastSync && ui.ghRemote;
   const found = r && r.state === 'found';
   const n = (k, w) => `${k} ${w}${k > 1 ? 's' : ''}`;
-  const ghBody = r && r.state === 'loading' ? '<span class="small">Recherche d\'une sauvegarde sur GitHub…</span>'
+  const ghBody = r && r.state === 'loading' ? '<span class="small">Recherche d\'une sauvegarde en ligne…</span>'
     : found ? `<div class="card" style="background:var(--soft);border:0;gap:6px">
-        <span style="font-size:16px;font-weight:700">Sauvegarde trouvée sur GitHub</span>
+        <span style="font-size:16px;font-weight:700">Sauvegarde en ligne trouvée</span>
         <span style="font-size:14px;color:#3B4A40">${n(r.rounds, 'partie')} · ${n(r.players, 'joueur')} · ${n(r.golfs, 'golf')}${r.at ? ' · modifiée le ' + fmtDT(r.at) : ''}</span>
         <button type="button" class="btn" data-a="ghRestore">Récupérer cette sauvegarde</button>
         ${canReplace(r.rounds) ? `<button type="button" class="link" style="font-size:14px;color:#6B7A70" data-a="ghPushNow">Remplacer par les données de ce téléphone</button>`
@@ -1252,32 +1250,22 @@ VIEWS.sauvegarde = () => {
       <span class="small">${ui.exportWho === 'all' ? allHelp : 'Parties et statistiques de ce joueur seulement, pour les partager. Ne remplace pas une sauvegarde complète.'}</span>
     </div>
     <div class="card">
-      <span class="cap">GitHub privé</span>
+      <span class="cap">Sauvegarde en ligne</span>
         <div class="g2">
-          <div class="field"><label class="lbl" for="gh-owner">Compte GitHub</label><input id="gh-owner" class="inp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ex. jamesdupont" value="${esc(g.owner)}" data-c="ghOwner" data-in="ghOwner"></div>
-          <div class="field"><label class="lbl" for="gh-repo">Dépôt privé</label><input id="gh-repo" class="inp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="golf-sauvegarde" value="${esc(g.repo)}" data-c="ghRepo" data-in="ghRepo"></div>
+          <div class="field"><label class="lbl" for="gh-owner">Compte</label><input id="gh-owner" class="inp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ex. jamesdupont" value="${esc(g.owner)}" data-c="ghOwner" data-in="ghOwner"></div>
+          <div class="field"><label class="lbl" for="gh-repo">Dossier privé</label><input id="gh-repo" class="inp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="golf-sauvegarde" value="${esc(g.repo)}" data-c="ghRepo" data-in="ghRepo"></div>
         </div>
-        <div class="field"><label class="lbl" for="gh-token">Jeton personnel GitHub</label><input id="gh-token" type="password" class="inp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="github_pat_…" value="${esc(g.token)}" data-c="ghToken" data-in="ghToken"></div>
+        <div class="field"><label class="lbl" for="gh-token">Mot de passe</label><input id="gh-token" type="password" class="inp" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="" value="${esc(g.token)}" data-c="ghToken" data-in="ghToken"></div>
         <div class="between" style="gap:12px"><span><span style="font-size:16px;font-weight:600">Sauvegarde automatique</span><br>
-          <span class="small">Envoie chaque modification et récupère celles faites sur les autres appareils (icône de l'iPhone, Safari, ordinateur).</span></span>
+          <span class="small">Synchronise cet appareil avec la sauvegarde en ligne</span></span>
           <button type="button" class="switch${g.auto ? ' on' : ''}" role="switch" aria-checked="${g.auto}" aria-label="Sauvegarde automatique" data-a="ghAuto"><span></span></button></div>
         ${undoInGh ? undoCard : ''}
         ${ghBody}
-        <span class="small">Le jeton reste sur cet appareil ; il n'est jamais inclus dans les sauvegardes. Chaque appareil synchronisé a besoin du jeton.</span>
-      <button type="button" class="link" style="font-size:15px" data-a="toggleHelp">${ui.showHelp ? 'Masquer l\'aide' : 'Comment créer un jeton ?'}</button>
-      ${ui.showHelp ? `<div class="help"><ol>
-        <li>Sur github.com, crée un dépôt <b>privé</b>, par exemple <code>golf-sauvegarde</code>.</li>
-        <li>Réglages du compte › Developer settings › Personal access tokens › <b>Fine-grained tokens</b> › Generate new token.</li>
-        <li>Repository access : <b>Only select repositories</b> › ce dépôt seulement.</li>
-        <li>Permissions › Repository › <b>Contents : Read and write</b>. Expiration : au choix (sans expiration possible).</li>
-        <li>Copie le jeton (il commence par <code>github_pat_</code>) et colle-le ici.</li></ol>
-        Chaque envoi met à jour le fichier <code>${esc(g.path)}</code> ; GitHub garde l'historique de toutes les versions.</div>` : ''}
+        <span class="small">Le mot de passe reste sur cet appareil ; il n'est jamais inclus dans les sauvegardes. Chaque appareil synchronisé en a besoin.</span>
     </div>
     ${undo && !undoInGh ? undoCard : ''}
-    <div class="g2">
-      <button type="button" class="btn sec" data-a="importFile">Importer un fichier</button>
-      <button type="button" class="btn sec" data-a="ghRestore"${ghReady() ? '' : ' disabled'}>Restaurer GitHub</button>
-    </div>
+    <button type="button" class="btn sec" data-a="importFile">Importer mes données</button>
+    <button type="button" class="btn sec" data-a="ghRestore"${ghReady() ? '' : ' disabled'}>Restaurer depuis la sauvegarde</button>
   </main>`;
 };
 function notFound() { return `<main><h1>Introuvable</h1><div class="empty">Cette partie n'existe plus.</div><a href="#/" class="btn">Accueil</a></main>`; }
@@ -1718,11 +1706,11 @@ function b64encode(str) { const bytes = new TextEncoder().encode(str); let bin =
 function ghUrl() { const g = DB.settings.gh; return `${GH_API}/repos/${encodeURIComponent(g.owner.trim())}/${encodeURIComponent(g.repo.trim())}/contents/${g.path.split('/').map(encodeURIComponent).join('/')}`; }
 function ghHeaders(accept) { return { 'Authorization': 'Bearer ' + DB.settings.gh.token.trim(), 'Accept': accept || 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }; }
 function ghError(status) {
-  if (status === 401) return 'Jeton refusé (expiré ou mal copié)';
-  if (status === 403) return 'Accès refusé : vérifie la permission « Contents : Read and write »';
-  if (status === 404) return 'Dépôt introuvable ou non autorisé pour ce jeton';
+  if (status === 401) return 'Mot de passe refusé (expiré ou mal copié)';
+  if (status === 403) return 'Accès refusé par la sauvegarde en ligne';
+  if (status === 404) return 'Dossier introuvable, ou non autorisé pour ce mot de passe';
   if (status === 409 || status === 422) return 'Conflit d\'enregistrement, nouvelle tentative au prochain envoi';
-  return 'Erreur GitHub (' + status + ')';
+  return 'Erreur de la sauvegarde en ligne (' + status + ')';
 }
 // GitHub configuré (compte, dépôt, jeton) ; la synchronisation automatique dépend en plus de « auto »
 const ghReady = () => { const g = DB.settings.gh; return !!(g.token.trim() && g.owner.trim() && g.repo.trim()); };
@@ -1730,7 +1718,7 @@ const ghAutoOn = () => ghReady() && DB.settings.gh.auto;
 let ghBusy = null, ghAgain = false;
 // Une sauvegarde qui a des parties ne peut pas être remplacée par un téléphone qui n'en a aucune
 const canReplace = remoteRounds => DB.rounds.length > 0 || remoteRounds === 0;
-const GH_EMPTY = 'Ce téléphone n\'a aucune partie : il ne peut pas remplacer la sauvegarde GitHub, qui en contient. « Récupérer cette sauvegarde » pour la retrouver ici';
+const GH_EMPTY = 'Ce téléphone n\'a aucune partie : il ne peut pas remplacer la sauvegarde en ligne, qui en contient. « Récupérer cette sauvegarde » pour la retrouver ici';
 function b64decode(s) { const bin = atob(s.replace(/\s/g, '')); return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))); }
 const fmtDT = t => new Date(t).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 // Contenu de la sauvegarde GitHub, cherché tant que ce téléphone ne s'est jamais synchronisé
@@ -1748,7 +1736,7 @@ async function ghProbe() {
     else {
       const d = JSON.parse(await r.text());
       res = isValidBackup(d) ? { key, state: 'found', rounds: d.rounds.length, players: d.players.length, golfs: (d.golfs || d.courses || []).length, at: d.meta && d.meta.changedAt }
-        : { key, state: 'error', msg: 'Le fichier sur GitHub n\'est pas une sauvegarde valide' };
+        : { key, state: 'error', msg: 'La sauvegarde en ligne n\'est pas valide' };
     }
   } catch (e) { res = { key, state: 'error', msg: e instanceof TypeError ? 'Réseau indisponible' : e.message }; }
   if (ui.ghRemote && ui.ghRemote.key !== key) return;   // réglages changés pendant la recherche
@@ -1759,7 +1747,7 @@ async function ghProbe() {
 }
 let probeT;
 function scheduleProbe() { ui.ghRemote = null; clearTimeout(probeT); probeT = setTimeout(() => { if (route().name === 'sauvegarde') ghProbe(); }, 700); }
-const GH_EXISTS = 'Une sauvegarde existe déjà sur GitHub : « Récupérer cette sauvegarde » pour la retrouver ici, ou « Remplacer » pour la remplacer';
+const GH_EXISTS = 'Une sauvegarde en ligne existe déjà : « Récupérer cette sauvegarde » pour la retrouver ici, ou « Remplacer » pour la remplacer';
 // Lit golf-data.json sur GitHub : { sha, data } ; data = null si le fichier n'existe pas
 async function ghRead() {
   const head = await fetch(ghUrl(), { headers: ghHeaders(), cache: 'no-store' });
@@ -1773,7 +1761,7 @@ async function ghRead() {
     text = await raw.text();
   }
   let data; try { data = JSON.parse(text); } catch (e) { data = undefined; }
-  if (!isValidBackup(data)) throw new Error('Le fichier sur GitHub n\'est pas une sauvegarde valide : rien n\'a été envoyé');
+  if (!isValidBackup(data)) throw new Error('La sauvegarde en ligne n\'est pas valide : rien n\'a été envoyé');
   return { sha: meta.sha, data };
 }
 async function ghWrite(sha) {
@@ -1795,7 +1783,7 @@ function applyMerged(m) {
 const inputFocused = () => { const a = document.activeElement; return a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName); };
 // Synchronisation : récupère les modifications faites ailleurs, les fusionne avec celles du téléphone, envoie le résultat
 async function ghSync(manual) {
-  if (!ghReady()) { if (manual) toast('Renseigne le compte, le dépôt et le jeton.'); return; }
+  if (!ghReady()) { if (manual) toast('Renseigne le compte, le dossier privé et le mot de passe.'); return; }
   if (ghBusy) { ghAgain = true; return ghBusy; }
   lastSyncTry = Date.now();
   ghBusy = (async () => {
@@ -1810,7 +1798,7 @@ async function ghSync(manual) {
         if (sha && !g.lastSync) {
           if (!canReplace(remote.rounds.length)) throw new Error(GH_EMPTY);
           if (!manual) throw new Error(GH_EXISTS);
-          if (!confirm('Une sauvegarde existe déjà sur GitHub. La remplacer par les données de ce téléphone ?\n\nPour la récupérer sur ce téléphone : Annuler, puis « Récupérer cette sauvegarde ».')) {
+          if (!confirm('Une sauvegarde en ligne existe déjà. La remplacer par les données de ce téléphone ?\n\nPour la récupérer sur ce téléphone : Annuler, puis « Récupérer cette sauvegarde ».')) {
             g.lastError = GH_EXISTS; ui.sync = null; persist(); refreshSyncUI(); return;
           }
           // Remplacer : ce qui était sur GitHub et n'est pas sur ce téléphone est noté supprimé,
@@ -1829,7 +1817,7 @@ async function ghSync(manual) {
         if (attempt >= 3) throw new Error('Conflit d\'enregistrement répété, nouvel essai plus tard');
       }
       g.lastSync = Date.now(); g.lastError = null; ui.sync = 'ok';
-      if (manual) toast(pulled ? 'Synchronisé : modifications d\'un autre appareil récupérées' : 'Synchronisé avec GitHub');
+      if (manual) toast(pulled ? 'Synchronisé : modifications d\'un autre appareil récupérées' : 'Synchronisé avec la sauvegarde en ligne');
       else if (pulled) toast('Mis à jour depuis un autre appareil');
     } catch (e) {
       g.lastError = e instanceof TypeError ? 'Réseau indisponible : nouvel essai au retour du réseau' : e.message; ui.sync = 'error';
@@ -1855,14 +1843,13 @@ A.ghPushNow = () => {
   ['gh-owner', 'gh-repo', 'gh-token'].forEach(id => { const el = document.getElementById(id); if (el) el.dispatchEvent(new Event('change', { bubbles: true })); });
   ghSync(true);
 };
-A.toggleHelp = () => { ui.showHelp = !ui.showHelp; render(); };
 A.ghRestore = async () => {
   if (!ghReady()) return;
   try {
     const res = await fetch(ghUrl(), { headers: ghHeaders('application/vnd.github.raw+json'), cache: 'no-store' });
     if (!res.ok) throw new Error(ghError(res.status));
     const d = JSON.parse(await res.text());
-    if (!isValidBackup(d)) throw new Error('Le fichier sur GitHub n\'est pas une sauvegarde valide');
+    if (!isValidBackup(d)) throw new Error('La sauvegarde en ligne n\'est pas valide');
     replaceDB(d, `${d.rounds.length} parties, ${d.players.length} joueurs, ${d.courses.length} parcours`, true);
   } catch (e) { alert(e instanceof TypeError ? 'Réseau indisponible.' : e.message); }
 };
