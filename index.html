@@ -702,7 +702,12 @@ function render() {
   const rt = route();
   const key = location.hash;
   const main = document.querySelector('main');
-  const keep = main && key === lastRouteKey ? main.scrollTop : 0;
+  let keep = main && key === lastRouteKey ? main.scrollTop : 0;
+  const prev = lastRouteKey.replace(/^#/, '').split('/')[1] || 'home';
+  // Carte de score : le lien du haut ramène d'où l'on vient (historique, à la même hauteur, ou accueil)
+  if (main && prev === 'historique' && key !== lastRouteKey) ui.histScroll = main.scrollTop;
+  if (rt.name === 'carte' && prev !== 'carte' && prev !== 'corriger') ui.cardFrom = prev === 'historique' ? lastRouteKey : '#/';
+  if (rt.name === 'historique' && key !== lastRouteKey && (prev === 'carte' || prev === 'corriger') && /^#\/historique/.test(ui.cardFrom || '')) keep = ui.histScroll || 0;
   if (rt.name !== 'corriger') ui.edit = null;
   if (ui.addSlot && (ui.addSlot.roundId !== rt.id || (rt.name === 'corriger') !== ui.addSlot.inEdit)) ui.addSlot = null;
   const view = VIEWS[rt.name] || VIEWS.home;
@@ -1008,8 +1013,9 @@ VIEWS.carte = (rt) => {
     </div>`;
   }).join('');
   const p0 = r.players[0];
+  const fromHist = /^#\/historique/.test(ui.cardFrom || '');
   return `<main style="gap:12px">
-    <div class="between">${r.finished ? '<a href="#/" class="link" style="white-space:nowrap;flex-shrink:0">← Home</a>' : `<a href="#/partie/${r.id}" class="link" style="white-space:nowrap;flex-shrink:0">← Entry</a>`}<span class="small" style="text-align:right">${esc(roundTitle(r))}${p0 && r.courseId ? ' · ' + esc(p0.tee.toLowerCase()) : ''} · ${dLong(r.date)}</span></div>
+    <div class="between">${r.finished ? `<a href="${fromHist ? esc(ui.cardFrom) : '#/'}" class="link" style="white-space:nowrap;flex-shrink:0">← ${fromHist ? 'History' : 'Home'}</a>` : `<a href="#/partie/${r.id}" class="link" style="white-space:nowrap;flex-shrink:0">← Entry</a>`}<span class="small" style="text-align:right">${esc(roundTitle(r))}${p0 && r.courseId ? ' · ' + esc(p0.tee.toLowerCase()) : ''} · ${dLong(r.date)}</span></div>
     <div class="between"><h1>Scorecard</h1>${r.finished ? syncBadge() : '<span class="badge warn">In progress</span>'}</div>
     ${tables}
     <div class="legend"><span class="row" style="gap:4px"><span class="sw" style="border:2px solid var(--g);border-radius:6px"></span>under par</span><span class="row" style="gap:4px"><span class="sw" style="background:#FBE3D3"></span>double bogey or worse</span></div>
@@ -1019,8 +1025,8 @@ VIEWS.carte = (rt) => {
     ${r.players.filter(rp => rp.shots && rp.shots.some(x => x && x.length)).map(rp => clubTable(clubStats(rp.shots.flat()), 'Shots by club · ' + esc(pName(rp)), 'this round')).join('')}
     <div class="field"><label class="lbl" for="r-notes">Notes (conditions, lessons, 2nd ball…)</label><textarea id="r-notes" class="inp" rows="3" style="min-height:84px;padding-top:10px" data-c="roundNotes">${esc(r.notes || '')}</textarea></div>
   </main>
-  <div class="foot">${r.finished ? `<a href="#/corriger/${r.id}" class="btn">Edit</a>` : `<a href="#/partie/${r.id}" class="btn">Resume round</a>
-    <button type="button" class="link danger" style="align-self:center" data-a="deleteRound">Delete this round</button>`}</div>`;
+  ${r.finished ? `<div class="foot tight"><a href="#/corriger/${r.id}" class="btn" style="min-height:52px">Edit</a></div>${tabs(fromHist ? 'hist' : 'home')}` : `<div class="foot"><a href="#/partie/${r.id}" class="btn">Resume round</a>
+    <button type="button" class="link danger" style="align-self:center" data-a="deleteRound">Delete this round</button></div>`}`;
 };
 
 /* ---------- Historique ---------- */
