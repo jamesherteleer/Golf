@@ -128,6 +128,10 @@ textarea.inp{line-height:1.4;resize:vertical}
 .cell{font-size:17px;font-weight:600;text-align:center;border:1px solid var(--line);border-radius:8px;height:34px;width:100%;min-width:0;padding:0;background:#fff}
 .cell.par{background:var(--bg)}
 .cell.empty{border:2px dashed #E0A273;background:#FFF8F1}
+button.cell{color:var(--ink)}
+.inp.shotclub{min-height:36px;height:36px;font-size:15px;padding:0 28px 0 10px;width:auto;max-width:190px}
+.et-row.on{background:var(--bg);margin:0 -12px;padding:0 12px}
+.et-open{margin:0 -6px 8px}
 /* course */
 .stars button{width:44px;height:44px;border:0;background:none;padding:0;color:#D99A1E;display:inline-flex;align-items:center;justify-content:center}
 .tee-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,.9fr) minmax(0,.9fr) 36px;gap:6px;align-items:center;min-height:46px;border-top:1px solid var(--line2)}
@@ -874,11 +878,28 @@ VIEWS.nouvelle = (rt) => {
 
 /* ---------- Saisie trou par trou ---------- */
 function curHole(r) {
+  if (ui.edit && ui.edit.r === r) return ui.edit.hole ?? 0;   // correction : le trou ouvert dans le tableau
   if (ui.hole[r.id] != null) return Math.min(ui.hole[r.id], r.holes.length - 1);
   const i = r.holes.findIndex((_, k) => r.players.some(p => p.scores[k] == null));
   return i < 0 ? r.holes.length - 1 : i;
 }
 const TERMS = { '-3': 'Albatross', '-2': 'Eagle', '-1': 'Birdie', '0': 'Par', '1': 'Bogey', '2': 'Double bogey', '3': 'Triple bogey' };
+// Ce qu'affiche la carte d'un joueur sur un trou : score montré, libellé, coups reçus (saisie et correction)
+function holeCtx(r, h, rp) {
+  const hole = r.holes[h], st = playerRoundStats(r, rp);
+  const noPar = hole.par == null;
+  const v = rp.scores[h], set = v != null, shown = set ? v : (noPar ? '–' : hole.par);
+  const d = noPar ? null : shown - hole.par;
+  const label = noPar ? (set ? 'Par to enter' : 'Enter the par first') : set ? (TERMS[String(d)] || sgn(d)) : 'Tap the number = par';
+  const dis = noPar ? ' disabled' : '';
+  let hcp = 'No index: gross strokes only';
+  if (noPar) hcp = 'Enter the hole\'s par first';
+  else if (st.recv) {
+    const rc = st.recv[h], net = shown - rc, pts = Math.max(0, 2 + hole.par - net);
+    hcp = `Receives ${rc} stroke${rc > 1 ? 's' : ''} here · net ${net} · ${pts} pt${pts > 1 ? 's' : ''}` + (hole.si == null ? ' (≈)' : '');
+  }
+  return { st, shown, label, dis, hcp };
+}
 VIEWS.partie = (rt) => {
   const r = R(rt.id);
   if (!r) return notFound();
@@ -890,18 +911,8 @@ VIEWS.partie = (rt) => {
     return `<button type="button" class="${cls}" data-a="goHole" data-i="${i}" aria-label="Go to hole ${r.holes[i].n}"></button>`;
   }).join('');
   const cards = r.players.map((rp, pi) => {
-    const st = playerRoundStats(r, rp);
-    const noPar = hole.par == null;
-    const v = rp.scores[h], set = v != null, shown = set ? v : (noPar ? '–' : hole.par);
-    const d = noPar ? null : shown - hole.par;
-    const label = noPar ? (set ? 'Par to enter' : 'Enter the par first') : set ? (TERMS[String(d)] || sgn(d)) : 'Tap the number = par';
-    const dis = noPar ? ' disabled' : '';
-    let hcp = 'No index: gross strokes only';
-    if (noPar) hcp = 'Enter the hole\'s par first';
-    else if (st.recv) {
-      const rc = st.recv[h], net = shown - rc, pts = Math.max(0, 2 + hole.par - net);
-      hcp = `Receives ${rc} stroke${rc > 1 ? 's' : ''} here · net ${net} · ${pts} pt${pts > 1 ? 's' : ''}` + (hole.si == null ? ' (≈)' : '');
-    }
+    const { st, shown, label, dis, hcp } = holeCtx(r, h, rp);
+    const v = rp.scores[h], set = v != null;
     if (rp.detail) return detailCard(r, h, hole, rp, pi, st, shown, label, dis, hcp);
     return `<div class="pcard">
       <div class="between"><span style="font-size:18px;font-weight:700">${esc(pName(rp))}</span>
@@ -950,14 +961,16 @@ function detailCard(r, h, hole, rp, pi, st, shown, label, dis, hcp) {
         <div class="col" style="gap:2px"><span class="lbl">Shots on this hole</span><div class="chips">${chips || '<span class="small">Tap a club to record the 1st shot.</span>'}</div></div>
         <div class="score sm"><span class="n${rp.scores[h] == null ? ' unset' : ''}">${shown}</span><span class="t">${label}</span></div>
       </div>
-      ${cur ? `<div class="between" style="gap:8px"><span class="small">${cur.pen ? 'Penalty: one stroke, no rating.' : 'Shot ' + (sel + 1) + ' · ' + esc(cur.c) + (obj ? ' · target: ' + esc(obj) : '')}</span>
-        <button type="button" class="link danger" style="font-size:14px;min-height:32px" data-a="shotDel" data-p="${pi}">Remove</button></div>` : ''}
+      ${cur ? `<div class="between" style="gap:8px"><div class="row" style="gap:8px;min-width:0"><span class="small" style="white-space:nowrap">Shot ${sel + 1}</span>
+          <select class="inp shotclub" aria-label="Club of shot ${sel + 1}" data-c="shotClub" data-p="${pi}">${[...new Set(clubs.map(c => c.name).concat(cur.pen ? [] : [cur.c]))].map(n => opt(n, n, cur.pen ? '' : cur.c)).join('')}${opt('__pen', 'Penalty', cur.pen ? '__pen' : '')}</select></div>
+        <button type="button" class="link danger" style="font-size:14px;min-height:32px" data-a="shotDel" data-p="${pi}">Remove</button></div>
+        <span class="small">${cur.pen ? 'Penalty: one stroke, no rating.' : obj ? 'Target: ' + esc(obj) : '&nbsp;'}</span>` : ''}
       ${quality}
       <div class="clubs">${clubs.map((c, ci) => `<button type="button" class="club" data-a="shotAdd" data-p="${pi}" data-c="${ci}"${dis}>${esc(c.name)}</button>`).join('')}
         <button type="button" class="club pen" data-a="shotAdd" data-p="${pi}" data-c="pen"${dis}>Penalty</button></div>
       <div class="between"><div class="mini">Putts <button type="button" data-a="putt" data-p="${pi}" data-d="-1" aria-label="Remove a putt"${dis}>−</button><b style="min-width:20px;text-align:center;color:var(--ink);font-size:18px">${rp.putts[h] == null ? '–' : rp.putts[h]}</b><button type="button" data-a="putt" data-p="${pi}" data-d="1" aria-label="Add a putt"${dis}>+</button></div>
         <span class="small">target: ${PUTT_OBJ}</span></div>
-      <div class="between"><span class="small">${hcp}</span><button type="button" class="link" style="font-size:14px;min-height:32px" data-a="detailToggle" data-p="${pi}">Simple entry</button></div>
+      ${ui.edit && ui.edit.r === r ? '' : `<div class="between"><span class="small">${hcp}</span><button type="button" class="link" style="font-size:14px;min-height:32px" data-a="detailToggle" data-p="${pi}">Simple entry</button></div>`}
     </div>`;
 }
 
@@ -1060,12 +1073,24 @@ VIEWS.corriger = (rt) => {
   const rp = r.players[e.who];
   const st = playerRoundStats(r, rp);
   const fixedPar = !!C(r.courseId);   // parcours enregistré : le par se change sur sa fiche, pour toutes ses parties
-  const rows = r.holes.map((h, i) => `<div class="et-row">
-      <span style="font-size:16px;font-weight:700">${h.n}</span>
+  // Joueur en coup par coup : le score d'un trou découle de ses coups et putts ; toucher la ligne ouvre l'éditeur du trou
+  const det = !!rp.detail;
+  if (!det || (e.hole != null && e.hole >= r.holes.length)) e.hole = null;
+  const rows = r.holes.map((h, i) => {
+    const open = det && e.hole === i, nSh = ((rp.shots && rp.shots[i]) || []).length;
+    const cellsTxt = det
+      ? `<button type="button" class="cell${rp.scores[i] == null ? ' empty' : ''}" style="font-weight:700" data-a="editHole" data-i="${i}" aria-expanded="${open}" aria-label="Shots on hole ${h.n}: ${nSh}">${rp.scores[i] ?? '–'}</button>
+      <button type="button" class="cell" style="color:var(--mut);font-weight:500" data-a="editHole" data-i="${i}" aria-label="Putts on hole ${h.n}">${rp.putts[i] ?? '–'}</button>`
+      : `<input class="cell${rp.scores[i] == null ? ' empty' : ''}" inputmode="numeric" pattern="[0-9]*" aria-label="Strokes on hole ${h.n}" placeholder="–" value="${rp.scores[i] ?? ''}" data-c="eScore" data-i="${i}" style="font-weight:700">
+      <input class="cell" inputmode="numeric" pattern="[0-9]*" aria-label="Putts on hole ${h.n}" placeholder="–" value="${rp.putts[i] ?? ''}" data-c="ePutt" data-i="${i}" style="color:var(--mut);font-weight:500">`;
+    const holeNo = det ? `<button type="button" class="link" style="font-size:16px;font-weight:700;min-height:34px;justify-content:flex-start;padding:0" data-a="editHole" data-i="${i}">${h.n} <span style="color:var(--mut);font-weight:500">${open ? '▾' : '›'}</span></button>` : `<span style="font-size:16px;font-weight:700">${h.n}</span>`;
+    const card = open ? (() => { const c = holeCtx(r, i, rp); return `<div class="et-open">${detailCard(r, i, h, rp, e.who, c.st, c.shown, c.label, c.dis, c.hcp)}</div>`; })() : '';
+    return `<div class="et-row${open ? ' on' : ''}">
+      ${holeNo}
       ${fixedPar ? `<span class="cell par" style="line-height:34px;color:var(--mut)" aria-label="Par of hole ${h.n}">${h.par ?? '–'}</span>` : `<input class="cell par" inputmode="numeric" pattern="[0-9]*" aria-label="Par of hole ${h.n}" placeholder="–" value="${h.par ?? ''}" data-c="ePar" data-i="${i}">`}
-      <input class="cell${rp.scores[i] == null ? ' empty' : ''}" inputmode="numeric" pattern="[0-9]*" aria-label="Strokes on hole ${h.n}" placeholder="–" value="${rp.scores[i] ?? ''}" data-c="eScore" data-i="${i}" style="font-weight:700">
-      <input class="cell" inputmode="numeric" pattern="[0-9]*" aria-label="Putts on hole ${h.n}" placeholder="–" value="${rp.putts[i] ?? ''}" data-c="ePutt" data-i="${i}" style="color:var(--mut);font-weight:500">
-    </div>`).join('');
+      ${cellsTxt}
+    </div>${card}`;
+  }).join('');
   return `<main style="gap:12px">
     <div class="between"><button type="button" class="link" data-a="editBack">← Cancel</button><button type="button" class="link danger" data-a="deleteRound">Delete</button></div>
     <div class="col" style="gap:10px">
@@ -1077,6 +1102,8 @@ VIEWS.corriger = (rt) => {
       ${r.players.map((p, i) => `<button type="button" class="pill${i === e.who ? ' on' : ''}" data-a="editWho" data-i="${i}">${esc(pName(p))}</button>`).join('')}
       <span style="flex:1"></span><span class="small">${r.holes.length} holes</span>
     </div>
+    <div class="between"><span class="small">${det ? 'Shot by shot: tap a hole to correct its clubs, ratings and putts.' : 'Simple entry: strokes and putts per hole.'}</span>
+      <button type="button" class="link" style="font-size:14px;min-height:32px;white-space:nowrap" data-a="detailToggle" data-p="${e.who}">${det ? 'Simple entry' : 'Shot by shot'}</button></div>
     ${addSlotBlock(r)}
     <div class="card" style="padding:4px 12px;gap:0">
       <div class="et-row" style="min-height:26px;font-size:12px;font-weight:700;color:var(--mut)"><span>Hole</span><span style="text-align:center">Par</span><span style="text-align:center">Strokes</span><span style="text-align:center">Putts</span></div>
@@ -1575,7 +1602,10 @@ A.startRound = () => {
 };
 
 /* saisie */
-function curRound() { const rt = route(); return R(rt.id); }
+function curRound() { const rt = route(); return rt.name === 'corriger' && ui.edit && ui.edit.id === rt.id ? ui.edit.r : R(rt.id); }
+// Après une modification : en correction, le brouillon attend « Save » ; en saisie, enregistré tout de suite
+function commitRound(r) { if (!(ui.edit && ui.edit.r === r)) { r.updatedAt = Date.now(); save(); } render(); }
+A.editHole = el => { const i = num(el); ui.edit.hole = ui.edit.hole === i ? null : i; render(); };
 A.goHole = el => {
   const r = curRound(); const i = num(el);
   if (i < 0 || i >= r.holes.length) return;
@@ -1613,7 +1643,7 @@ A.putt = el => {
     rp.putts[h] = cur == null ? (d > 0 ? 1 : 0) : Math.max(0, Math.min(10, cur + d));
     syncDetailScore(rp, h);
   } else rp.putts[h] = cur == null ? (d > 0 ? 2 : 1) : Math.max(0, Math.min(10, cur + d));
-  r.updatedAt = Date.now(); save(); render();
+  commitRound(r);
 };
 CH.roundNotes = el => { const r = R(route().id); if (!r || (r.notes || '') === el.value) return; r.notes = el.value; r.updatedAt = Date.now(); save(); };
 A.togglePutts = () => { ui.showPutts = !ui.showPutts; render(); };
@@ -1621,12 +1651,17 @@ function detailEdit(el, fn) {
   const r = curRound(), h = curHole(r), pi = num(el, 'p'), rp = r.players[pi];
   if (r.holes[h].par == null) return;
   fn(r, h, pi, rp, holeShots(rp, h));
-  syncDetailScore(rp, h); r.updatedAt = Date.now(); save(); render();
+  syncDetailScore(rp, h); commitRound(r);
 }
 A.shotAdd = el => detailEdit(el, (r, h, pi, rp, sh) => {
   const c = el.dataset.c;
   sh.push(c === 'pen' ? { c: 'Penalty', pen: true } : { c: clubsOf(P(rp.playerId))[Number(c)].name, q: null });
   ui.selShot = { key: r.id + ':' + h + ':' + pi, i: sh.length - 1 };
+});
+// Changer le club d'un coup déjà noté (ou en faire une pénalité) ; la note est gardée d'un club à l'autre
+CH.shotClub = el => detailEdit(el, (r, h, pi, rp, sh) => {
+  const i = selIndex(r, h, pi, sh), x = sh[i]; if (!x) return;
+  sh[i] = el.value === '__pen' ? { c: 'Penalty', pen: true } : { c: el.value, q: x.pen ? null : x.q };
 });
 A.shotSel = el => { const r = curRound(); ui.selShot = { key: r.id + ':' + curHole(r) + ':' + num(el, 'p'), i: num(el, 'i') }; render(); };
 function selIndex(r, h, pi, sh) { const k = r.id + ':' + h + ':' + pi; return ui.selShot && ui.selShot.key === k && ui.selShot.i < sh.length ? ui.selShot.i : sh.length - 1; }
@@ -1640,9 +1675,10 @@ A.shotDel = el => detailEdit(el, (r, h, pi, rp, sh) => {
 });
 A.detailToggle = el => {
   const r = curRound(), rp = r.players[num(el, 'p')];
-  if (rp.detail) { if (!confirm('Switch to simple entry? Shots already recorded are kept, but the score will again be entered with + and −.')) return; rp.detail = false; }
+  if (rp.detail) { if (!confirm('Switch to simple entry? Shots already recorded are kept, but the score will again be entered directly.')) return; rp.detail = false; }
   else rp.detail = true;
-  r.updatedAt = Date.now(); save(); render();
+  if (ui.edit && ui.edit.r === r) ui.edit.hole = null;
+  commitRound(r);
 };
 A.finishRound = () => {
   const r = curRound();
