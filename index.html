@@ -19,11 +19,14 @@
 :root{--top-gap:40px;--g:#1F7A4A;--g2:#17603A;--ink:#1C1C1E;--mut:#8A8A90;--bg:#F2F2F5;--line:#E4E4E9;--line2:#EFEFF2;--seg:#E6E6EB;--or:#1F7A4A;--orbg:#FFF1E4;--orink:#8A4210;--red:#D23F31;--soft:#E6F2EB;--in:#DCDCE2;--good:#2F9E5B;--gold1:#A87B22;--gold2:#E7C56A;--sh:0 6px 20px rgba(20,20,30,.07);--r:20px}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:Montserrat,system-ui,-apple-system,sans-serif;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
-body{overscroll-behavior-y:none}
+body{overscroll-behavior-y:none;overflow-x:hidden}
+/* iOS : sous 16 px, Safari zoome sur le champ touché et la page glisse ensuite sur les côtés ; un champ date garde sinon sa largeur propre */
+input,select,textarea{font-size:max(16px,1em)}
+input[type=date]{-webkit-appearance:none;appearance:none;display:block}
 #app{height:100%;display:flex;flex-direction:column;max-width:560px;margin:0 auto}
 /* iOS 26 floute une bande sous la barre d'état : le contenu commence plus bas (réglable via --top-gap) */
 main>*{flex-shrink:0}
-main{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(env(safe-area-inset-top) + var(--top-gap)) 20px 24px;display:flex;flex-direction:column;gap:14px;padding-bottom:44px}
+main{flex:1;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding:calc(env(safe-area-inset-top) + var(--top-gap)) 20px 24px;display:flex;flex-direction:column;gap:14px;padding-bottom:44px}
 .foot{padding:10px 20px calc(env(safe-area-inset-bottom) + 12px);background:var(--bg);display:flex;flex-direction:column;gap:8px;padding-bottom:calc(env(safe-area-inset-bottom) + 38px)}
 .foot.tight{padding-bottom:38px;border-top:0}
 .stars.sm button{width:36px;height:36px}
@@ -129,7 +132,7 @@ textarea.inp{line-height:1.4;resize:vertical}
 .cell.par{background:var(--bg)}
 .cell.empty{border:2px dashed #E0A273;background:#FFF8F1}
 button.cell{color:var(--ink)}
-.inp.shotclub{min-height:36px;height:36px;font-size:15px;padding:0 28px 0 10px;width:auto;max-width:190px}
+.inp.shotclub{min-height:36px;height:36px;font-size:16px;padding:0 28px 0 10px;width:auto;max-width:190px}
 .et-row.on{background:var(--bg);margin:0 -12px;padding:0 12px}
 .et-open{margin:0 -6px 8px}
 /* course */
@@ -166,16 +169,18 @@ h1,.h1,.cond{font-family:Montserrat,system-ui,sans-serif;font-weight:700;letter-
 .card,.list-item,.tile{flex-shrink:0;border:0;border-radius:var(--r);box-shadow:var(--sh)}
 .inp,.tag{border-radius:14px;border-color:transparent;background-color:#F4F4F7}
 /* barre d'onglets : icônes au trait, bouton central surélevé (Jouer) */
-nav.tabs a.on svg{stroke:var(--g)}
+nav.tabs a>svg{padding:3px 14px;border-radius:14px;box-sizing:content-box;margin:-3px 0}
+nav.tabs a.on>svg{stroke:#fff;background:var(--g)}
 nav.tabs a[href="#/"]{order:3}
 nav.tabs a[href="#/historique"]{order:1}
 nav.tabs a[href="#/joueurs"]{order:2}
 nav.tabs a[href="#/golfs"]{order:4}
 nav.tabs a[href="#/stats"]{order:5}
 nav.tabs a[href="#/"]>svg{display:none}
-nav.tabs .fab{display:flex;width:62px;height:62px;margin-top:-30px;border-radius:50%;align-items:center;justify-content:center;color:#fff;background:linear-gradient(180deg,#2C9460,#1F7A4A);box-shadow:0 8px 20px rgba(31,122,74,.35),0 0 0 5px #fff}
-nav.tabs a.on .fab{background:#fff;color:var(--g);box-shadow:0 4px 14px rgba(0,0,0,.16),0 0 0 5px #fff}
-nav.tabs a.on .fab svg{stroke:var(--g)}
+nav.tabs .fab{display:flex;width:62px;height:62px;margin-top:-30px;border-radius:50%;align-items:center;justify-content:center;background:#fff;color:var(--g);box-shadow:0 4px 14px rgba(0,0,0,.16),0 0 0 5px #fff}
+nav.tabs .fab svg{stroke:var(--g)}
+nav.tabs a.on .fab{color:#fff;background:linear-gradient(180deg,#2C9460,#1F7A4A);box-shadow:0 8px 20px rgba(31,122,74,.35),0 0 0 5px #fff}
+nav.tabs a.on .fab svg{stroke:#fff}
 nav.tabs a[href="#/"].on{color:var(--g)}
 .parcs{background:linear-gradient(160deg,#2C9460,#1F7A4A);color:#fff;box-shadow:0 10px 24px rgba(31,122,74,.25);gap:0}
 .parcs>span{padding-bottom:6px}
@@ -434,6 +439,8 @@ function normalize(d) {
 /* v1.6 : l'app passe en anglais. Les données saisies en français (v1.5.1 et avant, ou envoyées par un appareil
    pas encore à jour) sont traduites : clubs, objectifs, couleurs de départ, noms par défaut, notes de l'import.
    Renvoie true si quelque chose a changé ; l'appelant date les changements (save ou stampChanges). */
+// v1.7 : plus de saisie pendant la partie ; une partie restée « en cours » devient une partie terminée, à corriger avec « Edit »
+function finishLegacy(d) { let n = 0; (d.rounds || []).forEach(r => { if (!r.finished) { r.finished = true; n++; } }); return n > 0; }
 function translateLegacy(d) {
   const CLUB = { 'Hybride 3': 'Hybrid 3', 'Hybride 4': 'Hybrid 4', 'Hybride 7': 'Hybrid 7', 'Approche': 'Approach', 'Bunker fairway': 'Fairway bunker',
     'Bunker entre-deux': 'Mid bunker', 'Bunker green': 'Greenside bunker', 'Pénalité': 'Penalty', 'Coup': 'Shot', 'Nouveau club': 'New club' };
@@ -681,7 +688,7 @@ function seg(action, opts, cur, cols) {
     `<button type="button" class="${String(v) === String(cur) ? 'on' : ''}" data-a="${action}" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>`;
 }
 function tabs(active) {
-  const t = [['#/', 'Play', 'flag', 'home'], ['#/historique', 'History', 'list', 'hist'], ['#/joueurs', 'Players', 'user', 'players'], ['#/golfs', 'Golfs', 'hill', 'courses'], ['#/stats', 'Stats', 'chart', 'stats']];
+  const t = [['#/', 'Home', 'flag', 'home'], ['#/historique', 'History', 'list', 'hist'], ['#/joueurs', 'Players', 'user', 'players'], ['#/golfs', 'Golfs', 'hill', 'courses'], ['#/stats', 'Stats', 'chart', 'stats']];
   return `<nav class="tabs">${t.map(([h, l, i, k]) => `<a href="${h}" class="${k === active ? 'on' : ''}"${k === active ? ' aria-current="page"' : ''}>${svg(i)}${k === 'home' ? `<span class="fab">${svg('tee', 30)}</span>` : ''}${l}</a>`).join('')}</nav>`;
 }
 function playerSelect(id, cur, action, withAll, extra = '') {
@@ -731,18 +738,8 @@ const VIEWS = {};
 /* ---------- Accueil ---------- */
 VIEWS.home = () => {
   const me = DB.players[0];
-  const current = DB.rounds.filter(r => !r.finished).sort((a, b) => b.updatedAt - a.updatedAt)[0];
   const recent = DB.rounds.filter(r => r.finished).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt).slice(0, 3);
   const days = lastBackupTime() ? Math.floor((Date.now() - lastBackupTime()) / 864e5) : null;
-  let cur = '';
-  if (current) {
-    const h = curHole(current);
-    cur = `<a href="#/partie/${current.id}" class="card" style="border:2px solid var(--g);color:var(--ink)">
-      <div class="between"><span class="cap" style="color:var(--g)">Round in progress</span><b style="color:var(--g)">Resume →</b></div>
-      <div style="font-size:18px;font-weight:600">${esc(roundTitle(current))} · Hole ${current.holes[h].n}</div>
-      <div class="row" style="flex-wrap:wrap;gap:14px;font-size:15px;color:var(--mut)">${current.players.map(rp => { const st = playerRoundStats(current, rp); return `<span>${esc(pName(rp))} <b style="color:var(--ink)">${st.played ? sgn(st.toPar) : '—'}</b></span>`; }).join('')}</div>
-    </a>`;
-  }
   return `<main>
     <div class="between">
       <div><div class="cap">Golf scorebook</div>${hasProfile() ? `<h1>Hello ${esc(me.name)}</h1>` : '<button type="button" class="btn sec" style="margin-top:6px;width:auto;padding:0 18px;color:var(--g);border:2px solid var(--g);font-weight:700" data-a="createProfile">Create my profile</button>'}</div>
@@ -750,7 +747,6 @@ VIEWS.home = () => {
     </div>
     ${homeD2()}
     <button type="button" class="btn" data-a="newRound" style="justify-content:space-between;padding:0 20px;font-size:22px">New round <span style="font-size:30px;font-weight:600">+</span></button>
-    ${cur}
     <div class="col">
       <div class="between"><span style="font-size:18px;font-weight:700">Latest rounds</span><a href="#/historique" style="font-weight:600">See all</a></div>
       ${recent.length ? recent.map(r => roundItem(r, 'all')).join('') : '<div class="empty">No rounds yet.</div>'}
@@ -777,7 +773,7 @@ function roundItem(r, who) {
   const detail = stats.map(x => esc(pName(x.rp)) + (x.st.played ? ' ' + x.st.gross : '')).join(', ');
   let score = '›';
   if (who !== 'all') { const x = stats.find(s => s.rp.playerId === who); score = x && x.st.played ? x.st.gross : '—'; }
-  const href = r.finished ? '#/carte/' + r.id : '#/partie/' + r.id;
+  const href = '#/carte/' + r.id;
   return `<a href="${href}" class="list-item">
     <div class="col" style="gap:2px;min-width:0">
       <span class="t">${dShort(r.date)} · ${esc(roundTitle(r))}</span>
@@ -799,7 +795,7 @@ function newDraft(past, o = {}) {
   const ids = [DB.players[0] && DB.players[0].id].concat(o.playerIds || []).filter((v, i, a) => v && P(v) && a.indexOf(v) === i);
   const slots = ids.map(id => { const p = P(id); return { playerId: id, tee: colors.includes(p.tee) ? p.tee : colors[0], sex: p.sex || 'H', picking: false }; });
   return {
-    past: !!past, date: todayISO(), golfId, courseId, mode: '18', format: 'brut',
+    date: todayISO(), golfId, courseId, mode: '18', format: 'brut', cfi: false,
     slots: slots.length ? slots : [{ playerId: '', tee: 'Yellow', sex: 'H', picking: true }]
   };
 }
@@ -821,7 +817,7 @@ function slotHTML(s, i, k, course, holes, taken) {
       </div>
       ${s.picking ? `<div class="picklist" data-autofocus>${free.length ? free.map(p => `<button type="button" data-a="slotPick" ${at} data-v="${p.id}">${esc(p.name)}</button>`).join('') : '<div class="small" style="padding:12px">All players are already in the round. Create one in the Players tab.</div>'}</div>` : ''}
       ${pl ? `<div class="row" style="flex-wrap:wrap;gap:8px">
-        <select class="tag" aria-label="Tee" data-c="slotTee" ${at} style="background-color:${TEE_BG[s.tee] || '#F1F3EF'}${s.tee === 'Blanc' ? ';box-shadow:inset 0 0 0 1px #C9D0C8' : ''}">${tees.map(t => opt(t, t, s.tee)).join('')}</select>
+        <select class="tag" aria-label="Tee" data-c="slotTee" ${at} style="background-color:${TEE_BG[s.tee] || '#F1F3EF'}${s.tee === 'White' ? ';box-shadow:inset 0 0 0 1px #C9D0C8' : ''}">${tees.map(t => opt(t, t, s.tee)).join('')}</select>
         <select class="tag" aria-label="Men's or women's ratings" data-c="slotSex" ${at}>${opt('H', 'Men', s.sex)}${opt('F', 'Women', s.sex)}</select>
       </div>
       <span class="info">${esc(slotInfo(course, s, holes))}</span>` : ''}
@@ -836,7 +832,7 @@ function addSlotBlock(r) {
   return r.players.length < 4 ? '<button type="button" class="addslot" data-a="addSlot" aria-label="Add a player to the round">+</button>' : '';
 }
 VIEWS.nouvelle = (rt) => {
-  if (!ui.draft) ui.draft = newDraft(rt.params.get('passee') === '1');
+  if (!ui.draft) ui.draft = newDraft();
   const d = ui.draft;
   const course = C(d.courseId);
   const holes = draftHoles(d);
@@ -844,8 +840,8 @@ VIEWS.nouvelle = (rt) => {
   const slots = d.slots.map((s, i) => slotHTML(s, i, 'd', course, holes, taken)).join('');
   const nine = course && course.holes === 9;
   return `<main>
-    <div class="between"><h1>${d.past ? 'Past round' : 'New round'}</h1><button type="button" class="link" data-a="cancelDraft">Cancel</button></div>
-    ${d.past ? `<div class="field"><label class="lbl" for="d-date">Date</label><input id="d-date" type="date" class="inp" value="${esc(d.date)}" data-c="draftDate"></div>` : ''}
+    <div class="between"><h1>New round</h1><button type="button" class="link" data-a="cancelDraft">Cancel</button></div>
+    <div class="field"><label class="lbl" for="d-date">Date</label><input id="d-date" type="date" class="inp" value="${esc(d.date)}" data-c="draftDate"></div>
     <div class="field">
       <label class="lbl" for="d-golf">Golf</label>
       <select id="d-golf" class="inp" data-c="draftGolf">
@@ -872,8 +868,16 @@ VIEWS.nouvelle = (rt) => {
       ${slots}
       ${d.slots.length < 4 ? `<button type="button" class="addslot" data-a="slotAdd" aria-label="Add a player">+</button>` : '<span class="small">4 players maximum per round.</span>'}
     </div>
+    <div class="card" style="gap:4px;padding:10px 14px">
+      <div class="between" style="min-height:44px"><span style="font-size:16px;font-weight:600">Counts for index</span>
+        <button type="button" class="switch${d.cfi ? ' on' : ''}" role="switch" aria-checked="${d.cfi}" aria-label="Counts for index" data-a="draftIndex"><span></span></button></div>
+      <span class="small">For every player of this round; can be changed per player on the scorecard.</span>
+    </div>
   </main>
-  <div class="foot"><button type="button" class="btn" data-a="startRound"${d.slots.some(s => s.playerId) ? '' : ' disabled'}>${d.past ? 'Create and fill in the card' : 'Start · hole ' + holes[0].n}</button></div>`;
+  <div class="foot"><div class="row" style="gap:10px">
+    <button type="button" class="btn sec" style="flex:1;flex-direction:column;gap:0;line-height:1.15" data-a="uploadRound" disabled>Upload round<span style="font-size:12px;font-weight:600">Coming soon</span></button>
+    <button type="button" class="btn" style="flex:1" data-a="startRound"${d.slots.some(s => s.playerId) ? '' : ' disabled'}>Manual entry</button>
+  </div></div>`;
 };
 
 /* ---------- Saisie trou par trou ---------- */
@@ -900,52 +904,8 @@ function holeCtx(r, h, rp) {
   }
   return { st, shown, label, dis, hcp };
 }
-VIEWS.partie = (rt) => {
-  const r = R(rt.id);
-  if (!r) return notFound();
-  const h = curHole(r), hole = r.holes[h], last = h === r.holes.length - 1;
-  const course = C(r.courseId);
-  const dots = r.holes.map((_, i) => {
-    const n = r.players.filter(p => p.scores[i] != null).length;
-    const cls = i === h ? 'cur' : n === r.players.length ? 'done' : n ? 'part' : '';
-    return `<button type="button" class="${cls}" data-a="goHole" data-i="${i}" aria-label="Go to hole ${r.holes[i].n}"></button>`;
-  }).join('');
-  const cards = r.players.map((rp, pi) => {
-    const { st, shown, label, dis, hcp } = holeCtx(r, h, rp);
-    const v = rp.scores[h], set = v != null;
-    if (rp.detail) return detailCard(r, h, hole, rp, pi, st, shown, label, dis, hcp);
-    return `<div class="pcard">
-      <div class="between"><span style="font-size:18px;font-weight:700">${esc(pName(rp))}</span>
-        <span style="font-size:14px;color:var(--mut)">Total <b style="color:var(--ink)">${st.gross}</b> · <b style="color:var(--ink)">${st.played ? sgn(st.toPar) : '—'}</b>${r.format === 'stbl' && st.hasHcp ? ` · <b style="color:var(--ink)">${st.pts} pts</b>` : ''}</span></div>
-      <div class="between">
-        <button type="button" class="step" data-a="stroke" data-p="${pi}" data-d="-1" aria-label="Remove a stroke from ${esc(pName(rp))}"${dis}>−</button>
-        <button type="button" class="score" data-a="strokePar" data-p="${pi}" aria-label="Score of ${esc(pName(rp))}: ${shown}"${dis}><span class="n${set ? '' : ' unset'}">${shown}</span><span class="t">${label}</span></button>
-        <button type="button" class="step plus" data-a="stroke" data-p="${pi}" data-d="1" aria-label="Add a stroke for ${esc(pName(rp))}"${dis}>+</button>
-      </div>
-      ${ui.showPutts ? `<div class="mini">Putts <button type="button" data-a="putt" data-p="${pi}" data-d="-1" aria-label="Remove a putt">−</button><b style="min-width:20px;text-align:center;color:var(--ink);font-size:18px">${rp.putts[h] == null ? '–' : rp.putts[h]}</b><button type="button" data-a="putt" data-p="${pi}" data-d="1" aria-label="Add a putt">+</button></div>` : ''}
-      <div class="between"><span class="small">${hcp}</span><button type="button" class="link" style="font-size:14px;min-height:32px" data-a="detailToggle" data-p="${pi}">Shot by shot</button></div>
-    </div>`;
-  }).join('');
-  const sub = [hole.si != null ? 'Stroke index ' + hole.si : '', hole.m ? hole.m + ' m' : ''].filter(Boolean).join(' · ');
-  return `<main style="gap:12px">
-    <div class="between"><a href="#/" class="link">Pause</a><span style="font-size:15px;font-weight:600;color:var(--mut);text-align:center">${esc(roundTitle(r))}</span><a href="#/carte/${r.id}" class="link" style="font-weight:700">Card</a></div>
-    <div class="dots" style="grid-template-columns:repeat(${r.holes.length},minmax(0,1fr))">${dots}</div>
-    <div class="between">
-      <button type="button" class="navbtn" data-a="goHole" data-i="${h - 1}" aria-label="Previous hole"${h === 0 ? ' disabled' : ''}>‹</button>
-      <div style="display:flex;flex-direction:column;align-items:center"><span class="cond" style="font-size:44px;line-height:1">Hole ${hole.n}</span><span class="small">${sub || '&nbsp;'}</span></div>
-      <button type="button" class="navbtn" data-a="goHole" data-i="${h + 1}" aria-label="Next hole"${last ? ' disabled' : ''}>›</button>
-    </div>
-    ${hole.par == null || ui.parEdit === r.id + ':' + h
-      ? `<div class="col" style="gap:6px"><span class="lbl">${hole.par == null ? 'Enter the hole\'s par' + (course ? ' (saved on the course)' : '') : 'New par for this hole'}</span>${seg('setPar', [[3, '3'], [4, '4'], [5, '5'], [6, '6'], [7, '7']], hole.par)}</div>`
-      : `<div class="between"><span style="font-size:18px;font-weight:700">Par ${hole.par}${course ? ' <button type="button" class="link" style="font-size:15px;min-height:36px;margin-left:8px" data-a="parModify">Change</button>' : ''}</span>
-          <button type="button" class="pill${ui.showPutts ? ' on' : ''}" data-a="togglePutts" aria-pressed="${ui.showPutts}">Putts</button></div>`}
-    ${cards}
-    ${addSlotBlock(r)}
-  </main>
-  <div class="foot">${last
-    ? '<button type="button" class="btn or" data-a="finishRound">Finish round ✓</button>'
-    : '<button type="button" class="btn" data-a="goHole" data-i="' + (h + 1) + '">Next hole →</button>'}</div>`;
-};
+// v1.7 : plus de saisie pendant la partie ; une ancienne adresse de saisie ouvre le tableau de la partie
+VIEWS.partie = (rt) => { setTimeout(() => location.replace('#/corriger/' + rt.id)); return '<main></main>'; };
 
 function detailCard(r, h, hole, rp, pi, st, shown, label, dis, hcp) {
   const sh = (rp.shots && rp.shots[h]) || [], key = r.id + ':' + h + ':' + pi;
@@ -1028,18 +988,17 @@ VIEWS.carte = (rt) => {
   const p0 = r.players[0];
   const fromHist = /^#\/historique/.test(ui.cardFrom || '');
   return `<main style="gap:12px">
-    <div class="between">${r.finished ? `<a href="${fromHist ? esc(ui.cardFrom) : '#/'}" class="link" style="white-space:nowrap;flex-shrink:0">← ${fromHist ? 'History' : 'Home'}</a>` : `<a href="#/partie/${r.id}" class="link" style="white-space:nowrap;flex-shrink:0">← Entry</a>`}<span class="small" style="text-align:right">${esc(roundTitle(r))}${p0 && r.courseId ? ' · ' + esc(p0.tee.toLowerCase()) : ''} · ${dLong(r.date)}</span></div>
+    <div class="between"><a href="${fromHist ? esc(ui.cardFrom) : '#/'}" class="link" style="white-space:nowrap;flex-shrink:0">← ${fromHist ? 'History' : 'Home'}</a><span class="small" style="text-align:right">${esc(roundTitle(r))}${p0 && r.courseId ? ' · ' + esc(p0.tee.toLowerCase()) : ''} · ${dLong(r.date)}</span></div>
     <div class="between"><h1>Scorecard</h1>${r.finished ? syncBadge() : '<span class="badge warn">In progress</span>'}</div>
     ${tables}
     <div class="legend"><span class="row" style="gap:4px"><span class="sw" style="border:2px solid var(--g);border-radius:6px"></span>under par</span><span class="row" style="gap:4px"><span class="sw" style="background:#FBE3D3"></span>double bogey or worse</span></div>
     <div style="display:grid;grid-template-columns:repeat(${n === 4 ? 2 : Math.min(n, 3)},minmax(0,1fr));gap:8px">${sums}</div>
-    ${r.finished ? `<div class="card" style="gap:0;padding:10px 14px 4px"><span class="cap" style="padding-bottom:6px">Counts for index</span>${idxRows}</div>` : ''}
+    <div class="card" style="gap:0;padding:10px 14px 4px"><span class="cap" style="padding-bottom:6px">Counts for index</span>${idxRows}</div>
     ${r.format === 'stbl' ? '<span class="small">Stableford round.</span>' : ''}
     ${r.players.filter(rp => rp.shots && rp.shots.some(x => x && x.length)).map(rp => clubTable(clubStats(rp.shots.flat()), 'Shots by club · ' + esc(pName(rp)), 'this round')).join('')}
     <div class="field"><label class="lbl" for="r-notes">Notes (conditions, lessons, 2nd ball…)</label><textarea id="r-notes" class="inp" rows="3" style="min-height:84px;padding-top:10px" data-c="roundNotes">${esc(r.notes || '')}</textarea></div>
   </main>
-  ${r.finished ? `<div class="foot tight"><a href="#/corriger/${r.id}" class="btn" style="min-height:52px">Edit</a></div>${tabs(fromHist ? 'hist' : 'home')}` : `<div class="foot"><a href="#/partie/${r.id}" class="btn">Resume round</a>
-    <button type="button" class="link danger" style="align-self:center" data-a="deleteRound">Delete this round</button></div>`}`;
+  <div class="foot tight"><a href="#/corriger/${r.id}" class="btn" style="min-height:52px">Edit</a></div>${tabs(fromHist ? 'hist' : 'home')}`;
 };
 
 /* ---------- Historique ---------- */
@@ -1057,7 +1016,7 @@ VIEWS.historique = () => {
     g.items.push(r);
   });
   return `<main>
-    <div class="between"><h1>History</h1><button type="button" class="btn" style="width:auto;min-height:44px;font-size:15px;border-radius:12px;padding:0 14px" data-a="newPast">+ Past round</button></div>
+    <div class="between"><h1>History</h1><button type="button" class="btn" style="width:auto;min-height:44px;font-size:15px;border-radius:12px;padding:0 14px" data-a="newPast">+ New round</button></div>
     <div class="row"><label class="lbl" for="h-who">Player</label>${playerSelect('h-who', who, 'histWho', true)}</div>
     ${groups.length ? groups.map(g => `<div class="col"><span class="cap">${g.k}</span>${g.items.map(r => roundItem(r, who)).join('')}</div>`).join('') : '<div class="empty">No rounds.</div>'}
   </main>${tabs('hist')}`;
@@ -1503,7 +1462,7 @@ A.createProfile = () => {
   go('#/joueurs');
 };
 A.newRound = () => { if (needProfile()) return; ui.draft = newDraft(false); go('#/nouvelle'); };
-A.newPast = () => { if (needProfile()) return; ui.draft = newDraft(true); go('#/nouvelle?passee=1'); };
+A.newPast = () => { if (needProfile()) return; ui.draft = newDraft(); go('#/nouvelle'); };
 // Depuis un golf (ce golf, son parcours le plus joué), un parcours (ce parcours), un joueur (joueur 1 + ce joueur)
 A.newRoundFrom = el => {
   if (needProfile()) return;
@@ -1589,52 +1548,24 @@ A.startRound = () => {
   const holes = holesFor(course, mode);
   const golf = course ? G(course.golfId) : G(d.golfId);
   const r = {
-    id: uid(), date: d.past ? d.date : todayISO(), courseId: course ? course.id : null,
+    id: uid(), date: d.date || todayISO(), courseId: course ? course.id : null,
     golfId: golf ? golf.id : null, golfName: golf ? golf.name : null,
     courseName: course ? course.name : '', courseHoles: course ? course.holes : holes.length,
     mode, format: d.format, holes, players: slots.map(s => buildRoundPlayer(course, holes, s)),
-    finished: false, past: d.past, createdAt: Date.now(), updatedAt: Date.now()
+    finished: true, past: true, createdAt: Date.now(), updatedAt: Date.now()
   };
+  r.players.forEach(rp => { rp.countsForIndex = !!d.cfi; });
   DB.rounds.push(r);
   ui.draft = null;
-  if (d.past) { r.finished = true; save(); ui.edit = null; go('#/corriger/' + r.id); }
-  else { save(); ui.hole[r.id] = 0; go('#/partie/' + r.id); }
+  save(); ui.edit = null; go('#/corriger/' + r.id);   // saisie manuelle : le tableau de la partie, sur une page
 };
+A.draftIndex = () => { ui.draft.cfi = !ui.draft.cfi; render(); };
 
 /* saisie */
 function curRound() { const rt = route(); return rt.name === 'corriger' && ui.edit && ui.edit.id === rt.id ? ui.edit.r : R(rt.id); }
 // Après une modification : en correction, le brouillon attend « Save » ; en saisie, enregistré tout de suite
 function commitRound(r) { if (!(ui.edit && ui.edit.r === r)) { r.updatedAt = Date.now(); save(); } render(); }
 A.editHole = el => { const i = num(el); ui.edit.hole = ui.edit.hole === i ? null : i; render(); };
-A.goHole = el => {
-  const r = curRound(); const i = num(el);
-  if (i < 0 || i >= r.holes.length) return;
-  ui.hole[r.id] = i; render();
-  const m = document.querySelector('main'); if (m) m.scrollTop = 0;
-};
-A.setPar = el => {
-  const r = curRound(), h = curHole(r), v = Number(el.dataset.v), c = C(r.courseId);
-  if (c) setCoursePar(c, r.holes[h].n, v); else { r.holes[h].par = v; refreshCH(r); }
-  ui.parEdit = null; r.updatedAt = Date.now(); save(); schedulePush(); render();
-};
-A.parModify = () => {
-  const r = curRound(), h = curHole(r), c = C(r.courseId);
-  const n = DB.rounds.filter(x => x.courseId === c.id).length;
-  if (!confirm(`Changing the par of hole ${r.holes[h].n} changes the course "${c.name}" and its ${n} round${n > 1 ? 's' : ''}, this one included: scores to par, net scores, Stableford points and differentials are recalculated. Continue?`)) return;
-  ui.parEdit = r.id + ':' + h; render();
-};
-A.stroke = el => {
-  const r = curRound(), h = curHole(r), rp = r.players[num(el, 'p')], d = Number(el.dataset.d);
-  if (r.holes[h].par == null) return;
-  const cur = rp.scores[h];
-  rp.scores[h] = Math.min(20, Math.max(1, (cur == null ? r.holes[h].par : cur) + d));
-  r.updatedAt = Date.now(); save(); render();
-};
-A.strokePar = el => {
-  const r = curRound(), h = curHole(r), rp = r.players[num(el, 'p')];
-  if (r.holes[h].par == null) return;
-  if (rp.scores[h] == null) { rp.scores[h] = r.holes[h].par; r.updatedAt = Date.now(); save(); render(); }
-};
 A.putt = el => {
   const r = curRound(), h = curHole(r), rp = r.players[num(el, 'p')], d = Number(el.dataset.d);
   const cur = rp.putts[h];
@@ -1646,7 +1577,6 @@ A.putt = el => {
   commitRound(r);
 };
 CH.roundNotes = el => { const r = R(route().id); if (!r || (r.notes || '') === el.value) return; r.notes = el.value; r.updatedAt = Date.now(); save(); };
-A.togglePutts = () => { ui.showPutts = !ui.showPutts; render(); };
 function detailEdit(el, fn) {
   const r = curRound(), h = curHole(r), pi = num(el, 'p'), rp = r.players[pi];
   if (r.holes[h].par == null) return;
@@ -1680,15 +1610,6 @@ A.detailToggle = el => {
   if (ui.edit && ui.edit.r === r) ui.edit.hole = null;
   commitRound(r);
 };
-A.finishRound = () => {
-  const r = curRound();
-  const missing = r.holes.filter((_, i) => r.players.some(p => p.scores[i] == null)).length;
-  if (missing && !confirm(`Scores are missing on ${missing} hole${missing > 1 ? 's' : ''}. Finish anyway?`)) return;
-  r.finished = true; r.updatedAt = Date.now(); save();
-  go('#/carte/' + r.id);
-  if (ghAutoOn()) ghSync();
-};
-
 /* historique / correction */
 CH.histWho = el => { ui.histWho = el.value; render(); };
 A.editWho = el => { ui.edit.who = num(el); render(); };
@@ -1958,7 +1879,7 @@ function replaceDB(d, desc, fromGh) {
   // Depuis GitHub : données identiques à GitHub, rien à dater. Import d'un fichier : il remplace tout, y compris
   // sur les autres appareils (save() date ses éléments et note comme supprimés ceux qu'il ne contient plus)
   if (fromGh) SNAP = snapshotOf(DB);
-  translateLegacy(DB);   // une ancienne sauvegarde en français : traduite et datée par save()
+  finishLegacy(DB); translateLegacy(DB);   // une ancienne sauvegarde en français : traduite et datée par save()
   save(); if (fromGh) DB.settings.gh.lastSyncChange = DB.meta.changedAt; persist();
   ui.edit = null; ui.draft = null; ui.ghRemote = null;
   toast('Data restored'); go('#/');
@@ -2043,7 +1964,7 @@ function applyMerged(m) {
   normalize(DB);   // un parcours dont le golf a été supprimé ailleurs retrouve un golf
   SNAP = snapshotOf(DB);
   // reçu en français d'un appareil pas encore à jour : traduit et daté, renvoyé dans la foulée
-  if (translateLegacy(DB)) SNAP = stampChanges(DB, SNAP, Date.now());
+  if (finishLegacy(DB) | translateLegacy(DB)) SNAP = stampChanges(DB, SNAP, Date.now());
   DB.meta.changedAt = Date.now();
 }
 const inputFocused = () => { const a = document.activeElement; return a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName); };
@@ -2136,7 +2057,7 @@ window.addEventListener('online', () => { if (ghAutoOn()) ghSync(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ghAutoOn() && Date.now() - lastSyncTry > 15000) ghSync(); });
 setInterval(() => { if (document.visibilityState === 'visible' && ghAutoOn() && DB.settings.gh.lastSync) ghSync(); }, 120000);
 
-if (translateLegacy(DB)) save();   // données de la v1.5.1 (en français) : traduites une fois, datées et synchronisées
+if (finishLegacy(DB) | translateLegacy(DB)) save();   // données de la v1.5.1 (en français) : traduites une fois, datées et synchronisées
 render();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 if (ghAutoOn()) setTimeout(() => ghSync(), 1500);
