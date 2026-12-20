@@ -258,7 +258,7 @@ a.r{min-height:36px;border-top:1px solid var(--line2);padding-top:6px}
 <div id="app"></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <input id="importFile" type="file" accept="application/json,.json" hidden>
-<input id="roundsFile" type="file" accept="application/json,.json" hidden>
+<input id="roundsFile" type="file" accept=".xlsx,.json,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
 <script>
 'use strict';
 /* ============================================================
@@ -374,6 +374,161 @@ function estimateIndex(diffs) {
   return Math.min(54, Math.round(v * 10) / 10);
 }
 // === CALC-END
+// === XLSX-START (lecture d'un export Excel du tableau de Fred ; fonctions pures, testées hors navigateur)
+/* Numbers › Exporter › Excel : un fichier .xlsx (zip de XML). On ne décompresse que le classeur, les textes partagés et
+   les onglets annuels (« 2026 (x...) - Table 1 »), jamais les images. Chaque carte de 9 trous y est un bloc de colonnes :
+   en-tête date / code du golf / slope / SSS, lignes par, flag (n° des trous), clubs, put, BRUT. Notation récente :
+   une case d'une ligne de club = un coup noté de 1 (parfait) à 4 (raté). Même lecture que _outils/numbers-vers-import.py. */
+const XLSX_SINCE = '2026-10-28';   // le tableau jusqu'au 27/10/2026 est déjà dans l'app
+async function unzipEntries(buf, want) {
+  const u8 = new Uint8Array(buf), dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  let e = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error('not a zip');
+  const n = dv.getUint16(e + 10, true), out = {};
+  let p = dv.getUint32(e + 16, true);
+  const dec = new TextDecoder();
+  for (let k = 0; k < n; k++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('bad zip directory');
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+    const nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const name = dec.decode(u8.subarray(p + 46, p + 46 + nl));
+    p += 46 + nl + xl + cl;
+    if (!want(name)) continue;
+    const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true), raw = u8.subarray(start, start + csize);
+    if (method === 0) out[name] = dec.decode(raw);
+    else if (method === 8) out[name] = await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    else throw new Error('unsupported zip method ' + method);
+  }
+  return out;
+}
+const xmlText = s => s.replace(/&(lt|gt|quot|apos|amp|#x?[0-9a-fA-F]+);/g, (m, c) => c === 'lt' ? '<' : c === 'gt' ? '>' : c === 'quot' ? '"' : c === 'apos' ? "'" : c === 'amp' ? '&'
+  : String.fromCodePoint(c[1] === 'x' ? parseInt(c.slice(2), 16) : parseInt(c.slice(1), 10)));
+const xmlAttr = (attrs, name) => { const m = new RegExp('\\b' + name + '="([^"]*)"').exec(attrs); return m ? xmlText(m[1]) : null; };
+const colIndex = letters => [...letters].reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+// Une feuille → tableau de lignes (valeurs : nombre, texte, booléen ou null), comme numbers-parser
+function sheetRows(xml, shared) {
+  const rows = [];
+  const re = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
+  let m;
+  while ((m = re.exec(xml))) {
+    const ref = xmlAttr(m[1], 'r');
+    if (!ref || m[2] == null) continue;
+    const [, L, N] = /^([A-Z]+)(\d+)$/.exec(ref) || [];
+    if (!L) continue;
+    const t = xmlAttr(m[1], 't'), inner = m[2];
+    const v = (/<v>([\s\S]*?)<\/v>/.exec(inner) || [])[1];
+    let val = null;
+    if (t === 's') val = v != null ? shared[Number(v)] ?? null : null;
+    else if (t === 'inlineStr') val = [...inner.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map(x => xmlText(x[1])).join('');
+    else if (t === 'str' || t === 'd') val = v != null ? xmlText(v) : null;
+    else if (t === 'b') val = v === '1';
+    else if (t === 'e') val = null;
+    else val = v != null && v !== '' ? Number(v) : null;
+    const r = Number(N) - 1, c = colIndex(L);
+    (rows[r] = rows[r] || [])[c] = val;
+  }
+  for (let i = 0; i < rows.length; i++) rows[i] = rows[i] || [];
+  return rows;
+}
+async function readXlsx(buf) {
+  const files = await unzipEntries(buf, n => n === 'xl/workbook.xml' || n === 'xl/_rels/workbook.xml.rels' || n === 'xl/sharedStrings.xml');
+  if (!files['xl/workbook.xml']) throw new Error('not an Excel workbook');
+  const shared = [...(files['xl/sharedStrings.xml'] || '').matchAll(/<si>([\s\S]*?)<\/si>/g)]
+    .map(si => [...si[1].matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map(x => xmlText(x[1])).join(''));
+  const rels = {};
+  for (const r of (files['xl/_rels/workbook.xml.rels'] || '').matchAll(/<Relationship\b([^>]*)\/?>/g)) rels[xmlAttr(r[1], 'Id')] = xmlAttr(r[1], 'Target');
+  const sheets = [...files['xl/workbook.xml'].matchAll(/<sheet\b([^>]*)\/?>/g)].map(s => {
+    const target = rels[xmlAttr(s[1], 'r:id')] || '';
+    return { name: xmlAttr(s[1], 'name') || '', path: target.startsWith('/') ? target.slice(1) : 'xl/' + target.replace(/^\.\//, '') };
+  }).filter(s => /^\s*\d{4}/.test(s.name));   // onglets annuels seulement
+  const xmls = await unzipEntries(buf, n => sheets.some(s => s.path === n));
+  return sheets.map(s => ({ name: s.name, rows: sheetRows(xmls[s.path] || '', shared) }));
+}
+const XL_CLUBS = [[/^drive/, 'Drive'], [/^4 ?hybrid/, 'Hybrid 4'], [/^7 ?hybrid/, 'Hybrid 7'], [/^3 ?hybrid/, 'Hybrid 3'], [/\(f\) ?- ?\(g\)/, 'Mid bunker'],
+  [/\( ?g ?\)/, 'Greenside bunker'], [/^sand|\( ?f ?\)/, 'Fairway bunker'], [/^approach/, 'Approach']];
+const XL_DITTO = '“"”〃\'';
+const xlNorm = v => v == null ? '' : String(v).replace(/\s+/g, ' ').trim().toLowerCase();
+function xlClub(label, prev) {
+  const t = xlNorm(label);
+  if (!t) return null;
+  if (XL_DITTO.includes(t[0])) {
+    const rest = t.replace(new RegExp('^[' + XL_DITTO + ']+'), '').trim();
+    const hit = rest && XL_CLUBS.find(([rx]) => rx.test(rest));
+    return hit ? hit[1] : prev;
+  }
+  const hit = XL_CLUBS.find(([rx]) => rx.test(t));
+  return hit ? hit[1] : null;
+}
+const xlNum = v => { if (v == null || typeof v === 'boolean') return null; if (typeof v === 'number') return v; const n = Number(String(v).trim().replace(',', '.')); return String(v).trim() !== '' && isFinite(n) ? n : null; };
+const xlInt = v => { const n = xlNum(v); return n != null && Math.abs(n - Math.round(n)) < 1e-6 ? Math.round(n) : null; };
+function xlDate(v, year) {
+  const iso = (y, m, d) => { const t = new Date(Date.UTC(y, m - 1, d)); return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? t.toISOString().slice(0, 10) : null; };
+  if (typeof v === 'number' && v > 20000 && v < 80000) return new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 864e5).toISOString().slice(0, 10);   // date Excel
+  const m = /^\s*(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?\s*$/.exec(v == null ? '' : String(v));
+  if (!m) return null;
+  const y = m[3] ? (m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])) : year;
+  return y ? iso(y, Number(m[2]), Number(m[1])) : null;
+}
+// Cartes d'un onglet annuel → { cards, notes } ; chaque carte au format golf-scorebook-rounds (joueur : playerName)
+function xlCards(name, rows, playerName) {
+  const year = Number((/^\s*(\d{4})/.exec(name) || [])[1]);
+  const lab = rows.map(r => xlNorm(r[0]));
+  const rPar = lab.indexOf('par'), rFlag = lab.indexOf('flag');
+  const rPut = lab.findIndex(t => t.startsWith('put')), rBrut = lab.findIndex(t => t.startsWith('brut'));
+  if (rPar < 0 || rFlag < 0 || rPut < 0 || rBrut < 0) return { cards: [], notes: [] };
+  const clubRows = [];
+  let prev = null;
+  for (let i = rFlag + 1; i < rPut; i++) { const c = xlClub(rows[i][0], prev); if (c) { clubRows.push([i, c]); prev = c; } }
+  const flag = rows[rFlag], head = rows[0] || [], cards = [], notes = [];
+  const cell = (r, c) => (rows[r] || [])[c];
+  for (let c = 1; c + 8 < flag.length;) {
+    const n = Array.from({ length: 9 }, (_, k) => xlInt(flag[c + k]));
+    const first = n[0];
+    if (!(first === 1 || first === 10) || n.some((x, k) => x !== first + k)) { c++; continue; }
+    const date = xlDate(head[c], year), golf = head[c + 2] != null && head[c + 2] !== '' ? String(head[c + 2]).trim() : null;
+    const scores = [], putts = [], par = [], shots = [];
+    let old = 0;
+    for (let k = 0; k < 9; k++) {
+      par.push(xlInt(cell(rPar, c + k))); scores.push(xlInt(cell(rBrut, c + k))); putts.push(xlInt(cell(rPut, c + k)));
+      const sh = [];
+      clubRows.forEach(([r, club]) => {
+        const v = cell(r, c + k);
+        if (v == null || v === '') return;
+        const q = xlInt(v);
+        if (q >= 1 && q <= 4) sh.push({ club, rating: q });
+        else { old++; if (xlNorm(v) !== '-') sh.push({ club, rating: null }); }
+      });
+      shots.push(sh);
+    }
+    const val = label => { for (let j = c; j < Math.min(c + 10, head.length - 1); j++) if (xlNorm(head[j]).startsWith(label)) { const x = xlNum(head[j + 1]); return x == null ? null : Math.round(x * 100) / 100; } return null; };
+    if (date && (shots.some(h => h.length) || putts.some(p => p != null))) {
+      cards.push({ date, golf, course: null, holes: n, par, sss: val('sss'), slope: val('slope'), tee: null, notes: '',
+        players: [{ name: playerName, index: null, countsForIndex: null, scores, putts, shots }], _old: old });
+    }
+    c += 9;
+  }
+  return { cards, notes };
+}
+// Classeur entier → fichier golf-scorebook-rounds + rapport (cartes ignorées car déjà dans l'app, écarts, remarques)
+function xlRounds(sheets, playerName, since = XLSX_SINCE) {
+  const all = [], notes = [];
+  sheets.forEach(s => { const r = xlCards(s.name, s.rows, playerName); all.push(...r.cards); notes.push(...r.notes); });
+  all.sort((a, b) => a.date.localeCompare(b.date));
+  const rounds = all.filter(r => r.date >= since), older = all.length - rounds.length, gaps = [];
+  rounds.forEach(r => {
+    const p = r.players[0];
+    r.holes.forEach((h, k) => {
+      const n = p.shots[k].length + (p.putts[k] || 0);
+      if (p.scores[k] != null && n && p.scores[k] !== n) gaps.push(`${r.date} ${r.golf || '?'} hole ${h}: gross ${p.scores[k]}, shots + putts ${n}`);
+    });
+    if (r._old) notes.push(`${r.date} ${r.golf || '?'}: ${r._old} cell(s) in the old notation (shots without rating)`);
+    delete r._old;
+  });
+  return { data: { format: 'golf-scorebook-rounds', version: 1, source: '', rounds }, found: all.length, older, gaps, notes };
+}
+// === XLSX-END
+
 
 /* ---------- utilitaires ---------- */
 const KEY = 'carnet-golf-v1';
@@ -872,7 +1027,7 @@ VIEWS.nouvelle = (rt) => {
     <button type="button" class="card choice" data-a="newManual"><span class="ic">${svg('pencil', 26)}</span>
       <span><b>Manual entry</b><span class="small">Fill in one scorecard by hand.</span></span><span class="chev">›</span></button>
     <button type="button" class="card choice" data-a="roundsImport"><span class="ic">${svg('upload', 26)}</span>
-      <span><b>Import a file</b><span class="small">One or more rounds prepared from your spreadsheet. Golfs, courses and players are matched next.</span></span><span class="chev">›</span></button>
+      <span><b>Import a file</b><span class="small">Your spreadsheet exported to Excel (Numbers › Export To › Excel). Golfs, courses and players are matched next.</span></span><span class="chev">›</span></button>
   </main>`;
   const course = C(d.courseId);
   const holes = draftHoles(d);
@@ -1646,22 +1801,33 @@ function impGuessPlayer(name) {
   const p = DB.players.find(x => x.name.trim().toLowerCase() === String(name || '').trim().toLowerCase());
   return p ? p.id : '';
 }
-function startImport(data, fileName) {
+function startImport(data, fileName, report) {
   const groups = {}, names = {};
   data.rounds.forEach(r => {
     const k = impKey(r);
     if (!(k in groups)) groups[k] = impGuessCourse(k, r.golf, r.holes[0] >= 10);
     r.players.forEach(p => { const n = p.name || 'Player'; if (!(n in names)) names[n] = impGuessPlayer(n); });
   });
-  ui.imp = { file: fileName, rounds: data.rounds, courses: groups, players: names, cfi: false };
+  ui.imp = { file: fileName, rounds: data.rounds, courses: groups, players: names, cfi: false, report: report || null };
   ui.draft = null;
   go('#/import');
 }
 document.getElementById('roundsFile').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = '';
   if (!f) return;
+  const buf = await f.arrayBuffer(), head = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
+  if (head[0] === 0x50 && head[1] === 0x4b) {   // « PK » : un classeur Excel (zip)
+    if (typeof DecompressionStream === 'undefined') { alert('This browser cannot read Excel files. Update iOS / Safari.'); return; }
+    let x;
+    try { x = xlRounds(await readXlsx(buf), (DB.players[0] || {}).name || 'Player 1'); }
+    catch (err) { alert('Unreadable spreadsheet: export it again from Numbers (Export To › Excel).'); return; }
+    if (!x.found) { alert('No scorecard found in this spreadsheet. The app reads the year tabs (e.g. "2027 …"), with the par, flag, club, put and BRUT rows.'); return; }
+    if (!x.data.rounds.length) { alert(`No new round: the ${x.found} scorecards of this spreadsheet were all played before ${dLong(XLSX_SINCE)}, so they are already in the app.`); return; }
+    startImport(x.data, f.name, x);
+    return;
+  }
   let d;
-  try { d = JSON.parse(await f.text()); } catch (err) { alert('Unreadable file: it is not a rounds file (.json).'); return; }
+  try { d = JSON.parse(new TextDecoder().decode(buf)); } catch (err) { alert('Unreadable file: choose your spreadsheet exported to Excel (.xlsx).'); return; }
   const why = impValid(d);
   if (why) { alert(why); return; }
   startImport(d, f.name);
@@ -1716,7 +1882,10 @@ VIEWS.import = () => {
   }).join('');
   return `<main>
     <div class="between"><h1>Import</h1><button type="button" class="link" data-a="impCancel">Cancel</button></div>
-    <span class="small">${esc(I.file || '')} · ${I.rounds.length} round${I.rounds.length > 1 ? 's' : ''}. Nothing already in the app is changed.</span>
+    <span class="small">${esc(I.file || '')} · ${I.rounds.length} round${I.rounds.length > 1 ? 's' : ''}${I.report && I.report.older ? ` (${I.report.older} older scorecard${I.report.older > 1 ? 's' : ''}, before ${dLong(XLSX_SINCE)}, left aside)` : ''}. Nothing already in the app is changed.</span>
+    ${I.report && (I.report.gaps.length || I.report.notes.length) ? `<div class="card" style="gap:6px;background:var(--orbg);border-color:#F3D3B8"><span class="cap" style="color:var(--orink)">To check in the spreadsheet</span>
+      ${I.report.gaps.concat(I.report.notes).map(t => `<span class="small" style="color:var(--orink)">${esc(t)}</span>`).join('')}
+      <span class="small">The gross score of the spreadsheet is kept.</span></div>` : ''}
     <div class="card" style="gap:10px"><span class="cap">Courses</span>${courseRows}</div>
     <div class="card" style="gap:10px"><span class="cap">Players</span>${playerRows}</div>
     <div class="card" style="gap:4px;padding:10px 14px">
