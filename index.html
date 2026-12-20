@@ -375,6 +375,8 @@ function estimateIndex(diffs) {
 }
 // === CALC-END
 // === XLSX-START (lecture d'un export Excel du tableau de Fred ; fonctions pures, testées hors navigateur)
+// Code du golf écrit sur la carte ; case vide ou « golf » laissé du modèle = pas de code
+function impCode(v) { const t = v == null ? '' : String(v).trim(); return t && t.toLowerCase() !== 'golf' ? t : null; }
 /* Numbers › Exporter › Excel : un fichier .xlsx (zip de XML). On ne décompresse que le classeur, les textes partagés et
    les onglets annuels (« 2026 (x...) - Table 1 »), jamais les images. Chaque carte de 9 trous y est un bloc de colonnes :
    en-tête date / code du golf / slope / SSS, lignes par, flag (n° des trous), clubs, put, BRUT. Notation récente :
@@ -487,7 +489,7 @@ function xlCards(name, rows, playerName) {
     const first = n[0];
     if (!(first === 1 || first === 10) || n.some((x, k) => x !== first + k)) { c++; continue; }
     // date au-dessus du trou 1, ou dans la case suivante (« date » laissé en place dans le modèle)
-    const date = xlDate(head[c], year) || xlDate(head[c + 1], year), golf = head[c + 2] != null && head[c + 2] !== '' ? String(head[c + 2]).trim() : null;
+    const date = xlDate(head[c], year) || xlDate(head[c + 1], year), golf = impCode(head[c + 2]);
     const scores = [], putts = [], par = [], shots = [];
     let old = 0;
     for (let k = 0; k < 9; k++) {
@@ -1778,7 +1780,8 @@ A.roundsImport = () => document.getElementById('roundsFile').click();
    Le fichier garde les noms tels qu'écrits dans le tableau (code du golf, nom du joueur) : on choisit ici le parcours et le
    joueur de l'app pour chacun, puis les parties absentes de l'app sont créées. Rien d'existant n'est modifié. */
 const IMP_FORMAT = 'golf-scorebook-rounds';
-function impKey(r) { return (r.golf || '?') + '|' + r.holes[0] + '-' + r.holes[r.holes.length - 1]; }
+// Cartes d'un même code et des mêmes trous : un seul choix de parcours. Carte sans code : un choix par carte, jamais mémorisé.
+function impKey(r) { return r._key || (r.golf || '?') + '|' + r.holes[0] + '-' + r.holes[r.holes.length - 1]; }
 function impValid(d) {
   if (!d || d.format !== IMP_FORMAT || !Array.isArray(d.rounds)) return 'This is not a rounds file.' + (d && Array.isArray(d.players) ? ' It looks like an app backup: to restore it, use Backup › Import my data.' : '');
   if (d.version !== 1) return 'This rounds file comes from a newer version (' + d.version + ').';
@@ -1810,7 +1813,9 @@ function impGuessPlayer(name) {
 }
 function startImport(data, fileName, report) {
   const groups = {}, names = {};
-  data.rounds.forEach(r => {
+  data.rounds.forEach((r, i) => {
+    r.golf = impCode(r.golf);
+    r._key = r.golf ? null : '#' + i;
     const k = impKey(r);
     if (!(k in groups)) groups[k] = impGuessCourse(k, r.golf, r.holes[0] >= 10);
     r.players.forEach(p => { const n = p.name || 'Player'; if (!(n in names)) names[n] = impGuessPlayer(n); });
@@ -1874,8 +1879,11 @@ VIEWS.import = () => {
   const courseOpts = sel => opt('', 'Choose a course…', sel) + DB.golfs.slice().sort((a, b) => a.name.localeCompare(b.name)).map(g =>
     coursesOf(g.id).map(c => opt(c.id, `${g.name} — ${c.name} (${c.holes} holes)`, sel)).join('')).join('');
   const courseRows = Object.keys(I.courses).map((k, i) => {
+    const one = k.startsWith('#') ? I.rounds[Number(k.slice(1))] : null;
     const [golf, range] = k.split('|');
-    return `<div class="field"><label class="lbl" for="imp-c-${i}">${esc(golf)} · holes ${esc(range.replace('-', '–'))} · ${count(k)} round${count(k) > 1 ? 's' : ''}</label>
+    const label = one ? `${dLong(one.date)} · no golf on the card · holes ${one.holes[0]}–${one.holes[one.holes.length - 1]}`
+      : `${esc(golf)} · holes ${esc(range.replace('-', '–'))} · ${count(k)} round${count(k) > 1 ? 's' : ''}`;
+    return `<div class="field"><label class="lbl" for="imp-c-${i}">${label}</label>
       <select id="imp-c-${i}" class="inp${I.courses[k] ? '' : ' empty'}" data-c="impCourse" data-k="${esc(k)}">${courseOpts(I.courses[k])}</select></div>`;
   }).join('');
   const playerRows = Object.keys(I.players).map((name, i) => `<div class="field"><label class="lbl" for="imp-p-${i}">${esc(name)}</label>
@@ -1884,7 +1892,7 @@ VIEWS.import = () => {
   const list = rows.map(x => {
     const gross = x.r.players.map(p => p.scores.reduce((a, b) => a + (b || 0), 0)).join(' / ');
     const shots = x.r.players.reduce((a, p) => a + (p.shots || []).reduce((b, h) => b + (h || []).length, 0), 0);
-    return `<div class="imp-row"><span><b>${dLong(x.r.date)}</b> · ${esc(x.course ? (G(x.course.golfId) || {}).name + ' · ' + x.course.name : x.r.golf || '?')}
+    return `<div class="imp-row"><span><b>${dLong(x.r.date)}</b> · ${esc(x.course ? (G(x.course.golfId) || {}).name + ' · ' + x.course.name : x.r.golf || 'no golf')}
       <span class="small" style="display:block">Holes ${x.r.holes[0]}–${x.r.holes[x.r.holes.length - 1]} · gross ${gross}${shots ? ' · ' + shots + ' shots rated' : ''}</span></span>${badge(x)}</div>`;
   }).join('');
   return `<main>
@@ -1937,7 +1945,8 @@ A.impGo = () => {
     });
   });
   const mem = DB.settings.importMap = DB.settings.importMap || { courses: {}, players: {} };
-  Object.assign(mem.courses, I.courses); Object.assign(mem.players, I.players);
+  Object.keys(I.courses).forEach(k => { if (!k.startsWith('#') && I.courses[k]) mem.courses[k] = I.courses[k]; });
+  Object.assign(mem.players, I.players);
   save(); schedulePush();
   ui.imp = null;
   toast(`${todo.length} round${todo.length > 1 ? 's' : ''} imported`);
