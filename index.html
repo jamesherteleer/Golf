@@ -486,7 +486,8 @@ function xlCards(name, rows, playerName) {
     const n = Array.from({ length: 9 }, (_, k) => xlInt(flag[c + k]));
     const first = n[0];
     if (!(first === 1 || first === 10) || n.some((x, k) => x !== first + k)) { c++; continue; }
-    const date = xlDate(head[c], year), golf = head[c + 2] != null && head[c + 2] !== '' ? String(head[c + 2]).trim() : null;
+    // date au-dessus du trou 1, ou dans la case suivante (« date » laissé en place dans le modèle)
+    const date = xlDate(head[c], year) || xlDate(head[c + 1], year), golf = head[c + 2] != null && head[c + 2] !== '' ? String(head[c + 2]).trim() : null;
     const scores = [], putts = [], par = [], shots = [];
     let old = 0;
     for (let k = 0; k < 9; k++) {
@@ -502,7 +503,9 @@ function xlCards(name, rows, playerName) {
       shots.push(sh);
     }
     const val = label => { for (let j = c; j < Math.min(c + 10, head.length - 1); j++) if (xlNorm(head[j]).startsWith(label)) { const x = xlNum(head[j + 1]); return x == null ? null : Math.round(x * 100) / 100; } return null; };
-    if (date && (shots.some(h => h.length) || putts.some(p => p != null))) {
+    const filled = shots.some(h => h.length) || putts.some(p => p != null);
+    if (filled && !date) notes.push(`${name.replace(/ - Table \d+$/, '')}: a scorecard (${golf || 'no golf'}, holes ${first}–${first + 8}) has shots but no date: skipped. Put the date (e.g. 18/12) above hole ${first}.`);
+    if (date && filled) {
       cards.push({ date, golf, course: null, holes: n, par, sss: val('sss'), slope: val('slope'), tee: null, notes: '',
         players: [{ name: playerName, index: null, countsForIndex: null, scores, putts, shots }], _old: old });
     }
@@ -513,7 +516,11 @@ function xlCards(name, rows, playerName) {
 // Classeur entier → fichier golf-scorebook-rounds + rapport (cartes ignorées car déjà dans l'app, écarts, remarques)
 function xlRounds(sheets, playerName, since = XLSX_SINCE) {
   const all = [], notes = [];
-  sheets.forEach(s => { const r = xlCards(s.name, s.rows, playerName); all.push(...r.cards); notes.push(...r.notes); });
+  sheets.forEach(s => {
+    const r = xlCards(s.name, s.rows, playerName);
+    all.push(...r.cards);
+    if (Number((/^\s*(\d{4})/.exec(s.name) || [])[1]) >= Number(since.slice(0, 4))) notes.push(...r.notes);   // anciens onglets (autre mise en page) : pas d'alerte
+  });
   all.sort((a, b) => a.date.localeCompare(b.date));
   const rounds = all.filter(r => r.date >= since), older = all.length - rounds.length, gaps = [];
   rounds.forEach(r => {
@@ -1822,7 +1829,7 @@ document.getElementById('roundsFile').addEventListener('change', async e => {
     try { x = xlRounds(await readXlsx(buf), (DB.players[0] || {}).name || 'Player 1'); }
     catch (err) { alert('Unreadable spreadsheet: export it again from Numbers (Export To › Excel).'); return; }
     if (!x.found) { alert('No scorecard found in this spreadsheet. The app reads the year tabs (e.g. "2027 …"), with the par, flag, club, put and BRUT rows.'); return; }
-    if (!x.data.rounds.length) { alert(`No new round: the ${x.found} scorecards of this spreadsheet were all played before ${dLong(XLSX_SINCE)}, so they are already in the app.`); return; }
+    if (!x.data.rounds.length) { alert(`No new round: the ${x.found} scorecards of this spreadsheet were all played before ${dLong(XLSX_SINCE)}, so they are already in the app.` + (x.notes.length ? '\n\n' + x.notes.join('\n') : '')); return; }
     startImport(x.data, f.name, x);
     return;
   }
