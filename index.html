@@ -54,6 +54,7 @@ h1,.h1{font-family:Montserrat,system-ui,sans-serif;font-size:30px;font-weight:70
 .btn{display:flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:999px;min-height:58px;padding:0 16px;font-size:19px;font-weight:700;background:linear-gradient(180deg,#2C9460,#1F7A4A);color:#fff;width:100%;text-align:center;box-shadow:0 8px 18px rgba(31,122,74,.28)}
 .btn:disabled{opacity:.45}
 .imp-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line2)}
+.imp-upd{padding:0 0 10px;display:flex;flex-direction:column;gap:2px}
 .imp-row .badge{flex-shrink:0;white-space:normal;text-align:right;max-width:46%;color:var(--mut);background:var(--line2)}
 select.inp.empty{border:2px dashed #E0A273;background-color:#FFF8F1}
 .choice{flex-direction:row;align-items:center;gap:14px;text-align:left;width:100%;border:0;padding:18px 16px;color:var(--ink);font:inherit;cursor:pointer}
@@ -529,9 +530,9 @@ function xlRounds(sheets, playerName, since = XLSX_SINCE) {
     const p = r.players[0];
     r.holes.forEach((h, k) => {
       const n = p.shots[k].length + (p.putts[k] || 0);
-      if (p.scores[k] != null && n && p.scores[k] !== n) gaps.push(`${r.date} ${r.golf || '?'} hole ${h}: gross ${p.scores[k]}, shots + putts ${n}`);
+      if (p.scores[k] != null && n && p.scores[k] !== n) gaps.push(`${r.date}${r.golf ? ' ' + r.golf : ''} hole ${h}: gross ${p.scores[k]}, shots + putts ${n}`);
     });
-    if (r._old) notes.push(`${r.date} ${r.golf || '?'}: ${r._old} cell(s) in the old notation (shots without rating)`);
+    if (r._old) notes.push(`${r.date}${r.golf ? ' ' + r.golf : ''}: ${r._old} cell(s) in the old notation (shots without rating)`);
     delete r._old;
   });
   return { data: { format: 'golf-scorebook-rounds', version: 1, source: '', rounds }, found: all.length, older, gaps, notes };
@@ -1805,6 +1806,29 @@ function impGuessCourse(key, golf, back) {
   if (g.length === 1 && coursesOf(g[0].id).length === 1) return coursesOf(g[0].id)[0].id;
   return '';
 }
+// Une carte du tableau = date + trous + joueurs (+ rang si deux cartes identiques le même jour).
+// La partie créée garde cette clé et le contenu de la carte (src) : la sauvegarde sait ce qui a déjà été importé.
+function impSnap(r) {
+  return { sss: r.sss ?? null, slope: r.slope ?? null, par: (r.par || []).map(x => x ?? null),
+    players: r.players.map(p => ({ scores: p.scores.map(x => x ?? null), putts: r.holes.map((_, i) => (p.putts || [])[i] ?? null),
+      shots: r.holes.map((_, i) => ((p.shots || [])[i] || []).map(x => [String(x.club || 'Shot'), x.rating ?? null])) })) };
+}
+// Différences entre la carte au dernier import et la carte d'aujourd'hui, en clair
+function impDiff(a, b, holes) {
+  const out = [], hl = is => is.map(i => holes[i]).join(', ');
+  const diffAt = (x, y) => holes.map((_, i) => i).filter(i => JSON.stringify((x || [])[i] ?? null) !== JSON.stringify((y || [])[i] ?? null));
+  if (a.sss !== b.sss) out.push(`SSS ${a.sss ?? '–'} → ${b.sss ?? '–'}`);
+  if (a.slope !== b.slope) out.push(`Slope ${a.slope ?? '–'} → ${b.slope ?? '–'}`);
+  const par = diffAt(a.par, b.par); if (par.length) out.push(`par of hole${par.length > 1 ? 's' : ''} ${hl(par)}`);
+  b.players.forEach((q, k) => {
+    const o = a.players[k] || { scores: [], putts: [], shots: [] }, sum = x => (x || []).reduce((t, v) => t + (v || 0), 0);
+    if (sum(o.scores) !== sum(q.scores)) out.push(`Gross ${sum(o.scores)} → ${sum(q.scores)}`);
+    else { const d = diffAt(o.scores, q.scores); if (d.length) out.push(`scores of hole${d.length > 1 ? 's' : ''} ${hl(d)}`); }
+    const pu = diffAt(o.putts, q.putts); if (pu.length) out.push(`putts of hole${pu.length > 1 ? 's' : ''} ${hl(pu)}`);
+    const sh = diffAt(o.shots, q.shots); if (sh.length) out.push(`shots of hole${sh.length > 1 ? 's' : ''} ${hl(sh)}`);
+  });
+  return out;
+}
 function impGuessPlayer(name) {
   const mem = (DB.settings.importMap || {}).players || {};
   if (mem[name] && P(mem[name])) return mem[name];
@@ -1812,15 +1836,28 @@ function impGuessPlayer(name) {
   return p ? p.id : '';
 }
 function startImport(data, fileName, report) {
-  const groups = {}, names = {};
+  const groups = {}, names = {}, rank = {};
   data.rounds.forEach((r, i) => {
     r.golf = impCode(r.golf);
-    r._key = r.golf ? null : '#' + i;
+    const id = `${r.date}|${r.holes[0]}-${r.holes[r.holes.length - 1]}|${r.players.map(p => p.name || 'Player').join(',')}`;
+    rank[id] = (rank[id] || 0) + 1;
+    r._src = id + '|' + rank[id];
+    r._snap = impSnap(r);
+    // Déjà importée (même carte) : on retrouve sa partie, rien à redemander
+    r._link = (DB.rounds.find(x => x.src && x.src.key === r._src) || {}).id || null;
+    // Carte sans golf : une partie de l'app le même jour, pour le même joueur et le même nombre de trous en donne le parcours
+    if (!r._link && !r.golf) {
+      const ids = r.players.map(p => impGuessPlayer(p.name || 'Player'));
+      const same = DB.rounds.filter(x => x.date === r.date && x.holes.length === r.holes.length && ids.every(id => id && x.players.some(q => q.playerId === id)));
+      if (same.length === 1) r._twin = same[0].id;
+    }
+    const linked = r._link || r._twin;
+    r._key = linked ? '@' + i : r.golf ? null : '#' + i;
     const k = impKey(r);
-    if (!(k in groups)) groups[k] = impGuessCourse(k, r.golf, r.holes[0] >= 10);
-    r.players.forEach(p => { const n = p.name || 'Player'; if (!(n in names)) names[n] = impGuessPlayer(n); });
+    if (!(k in groups)) groups[k] = linked ? R(linked).courseId : impGuessCourse(k, r.golf, r.holes[0] >= 10);
+    if (!linked) r.players.forEach(p => { const n = p.name || 'Player'; if (!(n in names)) names[n] = impGuessPlayer(n); });
   });
-  ui.imp = { file: fileName, rounds: data.rounds, courses: groups, players: names, cfi: false, report: report || null };
+  ui.imp = { file: fileName, rounds: data.rounds, courses: groups, players: names, cfi: false, upd: {}, report: report || null };
   ui.draft = null;
   go('#/import');
 }
@@ -1856,6 +1893,12 @@ function impRows() {
   const I = ui.imp, seen = new Set();
   return I.rounds.map((r, i) => {
     const course = C(I.courses[impKey(r)]);
+    if (r._link) {
+      const x = R(r._link), diff = impDiff(x.src.card, r._snap, r.holes);
+      return diff.length ? { r, i, course, pids: [], st: 'changed', why: 'Changed in the spreadsheet', diff, round: x }
+        : { r, i, course, pids: [], st: 'skip', why: 'Already in the app', round: x };
+    }
+    if (r._twin) return { r, i, course, pids: [], st: 'skip', why: 'Already in the app', round: R(r._twin) };
     const pids = r.players.map(p => I.players[p.name || 'Player']);
     let st = 'new', why = '';
     if (!course) { st = 'todo'; why = 'Course to choose'; }
@@ -1875,10 +1918,14 @@ VIEWS.import = () => {
   if (!I) return `<main><div class="between"><h1>Import</h1><a href="#/" class="link">← Home</a></div>
     <div class="empty">No file loaded.</div><button type="button" class="btn" data-a="roundsImport">Choose a file</button></main>`;
   const rows = impRows(), n = rows.filter(x => x.st === 'new').length, todo = rows.some(x => x.st === 'todo');
+  const u = rows.filter(x => x.st === 'changed' && I.upd[x.i]).length;
+  // Écarts du tableau : seulement pour les cartes encore à importer ou modifiées depuis le dernier import
+  const live = new Set(rows.filter(x => x.st !== 'skip').map(x => x.r.date));
+  const warn = I.report ? I.report.gaps.concat(I.report.notes).filter(t => !/^\d{4}-\d{2}-\d{2}/.test(t) || live.has(t.slice(0, 10))) : [];
   const count = k => I.rounds.filter(r => impKey(r) === k).length;
   const courseOpts = sel => opt('', 'Choose a course…', sel) + DB.golfs.slice().sort((a, b) => a.name.localeCompare(b.name)).map(g =>
     coursesOf(g.id).map(c => opt(c.id, `${g.name} — ${c.name} (${c.holes} holes)`, sel)).join('')).join('');
-  const courseRows = Object.keys(I.courses).map((k, i) => {
+  const courseRows = Object.keys(I.courses).filter(k => !k.startsWith('@')).map((k, i) => {
     const one = k.startsWith('#') ? I.rounds[Number(k.slice(1))] : null;
     const [golf, range] = k.split('|');
     const label = one ? `${dLong(one.date)} · no golf on the card · holes ${one.holes[0]}–${one.holes[one.holes.length - 1]}`
@@ -1888,38 +1935,61 @@ VIEWS.import = () => {
   }).join('');
   const playerRows = Object.keys(I.players).map((name, i) => `<div class="field"><label class="lbl" for="imp-p-${i}">${esc(name)}</label>
       <select id="imp-p-${i}" class="inp${I.players[name] ? '' : ' empty'}" data-c="impPlayer" data-k="${esc(name)}">${opt('', 'Choose a player…', I.players[name])}${DB.players.map(p => opt(p.id, p.name, I.players[name])).join('')}</select></div>`).join('');
-  const badge = x => x.st === 'new' ? '<span class="badge ok">New</span>' : `<span class="badge ${x.st === 'todo' ? 'warn' : ''}">${esc(x.why)}</span>`;
+  const badge = x => x.st === 'new' ? '<span class="badge ok">New</span>' : `<span class="badge ${x.st === 'todo' || x.st === 'changed' ? 'warn' : ''}">${esc(x.why)}</span>`;
   const list = rows.map(x => {
     const gross = x.r.players.map(p => p.scores.reduce((a, b) => a + (b || 0), 0)).join(' / ');
     const shots = x.r.players.reduce((a, p) => a + (p.shots || []).reduce((b, h) => b + (h || []).length, 0), 0);
     return `<div class="imp-row"><span><b>${dLong(x.r.date)}</b> · ${esc(x.course ? (G(x.course.golfId) || {}).name + ' · ' + x.course.name : x.r.golf || 'no golf')}
-      <span class="small" style="display:block">Holes ${x.r.holes[0]}–${x.r.holes[x.r.holes.length - 1]} · gross ${gross}${shots ? ' · ' + shots + ' shots rated' : ''}</span></span>${badge(x)}</div>`;
+      <span class="small" style="display:block">Holes ${x.r.holes[0]}–${x.r.holes[x.r.holes.length - 1]} · gross ${gross}${shots ? ' · ' + shots + ' shots rated' : ''}</span></span>${badge(x)}</div>`
+      + (x.st === 'changed' ? `<div class="imp-upd"><span class="small" style="color:var(--orink)">Since the last import: ${esc(x.diff.join(' · '))}</span>
+        <div class="between" style="min-height:40px"><span style="font-size:15px;font-weight:600">Update in the app</span>
+        <button type="button" class="switch${I.upd[x.i] ? ' on' : ''}" role="switch" aria-checked="${!!I.upd[x.i]}" aria-label="Update the round of ${esc(dLong(x.r.date))} in the app" data-a="impUpd" data-i="${x.i}"><span></span></button></div></div>` : '');
   }).join('');
   return `<main>
     <div class="between"><h1>Import</h1><button type="button" class="link" data-a="impCancel">Cancel</button></div>
     <span class="small">${esc(I.file || '')} · ${I.rounds.length} round${I.rounds.length > 1 ? 's' : ''}${I.report && I.report.older ? ` (${I.report.older} older scorecard${I.report.older > 1 ? 's' : ''}, before ${dLong(XLSX_SINCE)}, left aside)` : ''}. Nothing already in the app is changed.</span>
-    ${I.report && (I.report.gaps.length || I.report.notes.length) ? `<div class="card" style="gap:6px;background:var(--orbg);border-color:#F3D3B8"><span class="cap" style="color:var(--orink)">To check in the spreadsheet</span>
-      ${I.report.gaps.concat(I.report.notes).map(t => `<span class="small" style="color:var(--orink)">${esc(t)}</span>`).join('')}
+    ${warn.length ? `<div class="card" style="gap:6px;background:var(--orbg);border-color:#F3D3B8"><span class="cap" style="color:var(--orink)">To check in the spreadsheet</span>
+      ${warn.map(t => `<span class="small" style="color:var(--orink)">${esc(t)}</span>`).join('')}
       <span class="small">The gross score of the spreadsheet is kept.</span></div>` : ''}
-    <div class="card" style="gap:10px"><span class="cap">Courses</span>${courseRows}</div>
-    <div class="card" style="gap:10px"><span class="cap">Players</span>${playerRows}</div>
-    <div class="card" style="gap:4px;padding:10px 14px">
+    ${courseRows ? `<div class="card" style="gap:10px"><span class="cap">Courses</span>${courseRows}</div>` : ''}
+    ${playerRows ? `<div class="card" style="gap:10px"><span class="cap">Players</span>${playerRows}</div>` : ''}
+    ${rows.some(x => x.st === 'new' || x.st === 'todo') ? `<div class="card" style="gap:4px;padding:10px 14px">
       <div class="between" style="min-height:44px"><span style="font-size:16px;font-weight:600">Counts for index</span>
         <button type="button" class="switch${I.cfi ? ' on' : ''}" role="switch" aria-checked="${I.cfi}" aria-label="Counts for index" data-a="impIndex"><span></span></button></div>
       <span class="small">For every imported round; can be changed per player on each scorecard.</span>
-    </div>
+    </div>` : ''}
     <div class="card" style="gap:0;padding:6px 14px"><span class="cap" style="padding:6px 0">Rounds</span>${list}</div>
   </main>
-  <div class="foot"><button type="button" class="btn" data-a="impGo"${n && !todo ? '' : ' disabled'}>${todo ? 'Choose the courses and players' : n ? `Import ${n} round${n > 1 ? 's' : ''}` : 'Nothing new to import'}</button></div>`;
+  <div class="foot"><button type="button" class="btn" data-a="impGo"${(n || u) && !todo ? '' : ' disabled'}>${todo ? 'Choose the courses and players'
+    : n || u ? [n ? `Import ${n} round${n > 1 ? 's' : ''}` : '', u ? `${n ? 'update' : 'Update'} ${u}` : ''].filter(Boolean).join(' · ') : 'Nothing new to import'}</button></div>`;
 };
 CH.impCourse = el => { ui.imp.courses[el.dataset.k] = el.value; render(); };
 CH.impPlayer = el => { ui.imp.players[el.dataset.k] = el.value; render(); };
 A.impIndex = () => { ui.imp.cfi = !ui.imp.cfi; render(); };
+A.impUpd = el => { const i = num(el); ui.imp.upd[i] = !ui.imp.upd[i]; render(); };
 A.impCancel = () => { ui.imp = null; go('#/'); };
 A.impGo = () => {
   const I = ui.imp, rows = impRows();
   if (rows.some(x => x.st === 'todo')) return;
-  const todo = rows.filter(x => x.st === 'new');
+  const todo = rows.filter(x => x.st === 'new'), upd = rows.filter(x => x.st === 'changed' && I.upd[x.i]);
+  // Carte modifiée dans le tableau : scores, putts, coups, pars et SSS/Slope de la carte remplacent ceux de la partie ;
+  // parcours, joueurs, notes et « Counts for index » restent ceux de l'app
+  upd.forEach(({ r, round }) => {
+    const snap = r._snap;
+    snap.par.forEach((p, i) => { if (p != null && round.holes[i]) round.holes[i].par = p; });
+    round.players.forEach((rp, k) => {
+      const q = snap.players[k]; if (!q) return;
+      if (snap.sss != null && snap.slope != null) { rp.sss = snap.sss; rp.slope = snap.slope; }
+      rp.ch = courseHandicap(rp.index, rp.sss != null && rp.slope != null ? { sss: rp.sss, slope: rp.slope } : null, parOf(round.holes), round.holes.length, round.courseHoles);
+      rp.scores = round.holes.map((_, i) => q.scores[i] ?? null);
+      rp.putts = round.holes.map((_, i) => q.putts[i] ?? null);
+      const sh = q.shots.map(h => h.map(([c, v]) => c === 'Penalty' ? { c: 'Penalty', pen: true } : { c, q: [1, 2, 3, 4].includes(v) ? v : null }));
+      if (sh.some(h => h.length)) { rp.detail = true; rp.shots = round.holes.map((_, i) => sh[i] || []); }
+      else { delete rp.detail; delete rp.shots; }
+    });
+    round.src = { key: r._src, card: snap };
+    round.updatedAt = Date.now();
+  });
   todo.forEach(({ r, course, pids }) => {
     const holes = impHoles(course, r);
     holes.forEach((h, i) => { if (h.par == null && r.par && r.par[i] != null) h.par = r.par[i]; });   // par du tableau si la fiche n'en a pas
@@ -1941,7 +2011,8 @@ A.impGo = () => {
     DB.rounds.push({
       id: uid(), date: r.date, courseId: course.id, golfId: golf ? golf.id : null, golfName: golf ? golf.name : null,
       courseName: course.name, courseHoles: course.holes, mode: course.holes === 9 ? '9' : holes.length === 18 ? '18' : (r.holes[0] >= 10 ? '9r' : '9a'),
-      format: 'brut', holes, players, notes: r.notes || '', finished: true, past: true, createdAt: Date.now(), updatedAt: Date.now()
+      format: 'brut', holes, players, notes: r.notes || '', finished: true, past: true, createdAt: Date.now(), updatedAt: Date.now(),
+      src: { key: r._src, card: r._snap }
     });
   });
   const mem = DB.settings.importMap = DB.settings.importMap || { courses: {}, players: {} };
@@ -1949,7 +2020,7 @@ A.impGo = () => {
   Object.assign(mem.players, I.players);
   save(); schedulePush();
   ui.imp = null;
-  toast(`${todo.length} round${todo.length > 1 ? 's' : ''} imported`);
+  toast([todo.length ? `${todo.length} round${todo.length > 1 ? 's' : ''} imported` : '', upd.length ? `${upd.length} updated` : ''].filter(Boolean).join(' · '));
   go('#/historique');
 };
 
