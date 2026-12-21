@@ -54,6 +54,8 @@ h1,.h1{font-family:Montserrat,system-ui,sans-serif;font-size:30px;font-weight:70
 .btn{display:flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:999px;min-height:58px;padding:0 16px;font-size:19px;font-weight:700;background:linear-gradient(180deg,#2C9460,#1F7A4A);color:#fff;width:100%;text-align:center;box-shadow:0 8px 18px rgba(31,122,74,.28)}
 .btn:disabled{opacity:.45}
 .imp-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line2)}
+.pastrow{display:grid;grid-template-columns:1fr 1fr 44px;gap:8px;align-items:center}
+.appver{text-align:center;padding:6px 0 2px}
 .imp-upd{padding:0 0 10px;display:flex;flex-direction:column;gap:2px}
 .imp-row .badge{flex-shrink:0;white-space:normal;text-align:right;max-width:46%;color:var(--mut);background:var(--line2)}
 select.inp.empty{border:2px dashed #E0A273;background-color:#FFF8F1}
@@ -267,9 +269,8 @@ a.r{min-height:36px;border-top:1px solid var(--line2);padding-top:6px}
    Données : localStorage de l'app (écran d'accueil), jamais dans le dépôt public.
    ============================================================ */
 
+const APP_VERSION = '1.9.0';   // à garder égal à VERSION de sw.js (vérifié par les tests)
 // === CALC-START (fonctions pures, testées hors navigateur)
-const WHS_TABLE = {3:[1,-2],4:[1,-1],5:[1,0],6:[2,-1],7:[2,0],8:[2,0],9:[3,0],10:[3,0],11:[3,0],12:[4,0],13:[4,0],14:[4,0],15:[5,0],16:[5,0],17:[6,0],18:[6,0],19:[7,0],20:[8,0]};
-
 // Trous joués selon le terrain et le mode ('18', '9a' = 1–9, '9r' = 10–18, '9' = terrain de 9 trous)
 function holesFor(course, mode) {
   let idx;
@@ -298,9 +299,6 @@ function teeRating(course, color, sex) {
 // SSS utilisé pour 9 trous : celui d'un 18 trous (parcours de 18 trous, ou valeur > 45 imprimée sur la carte 18 trous) est divisé par 2
 function sss9(sss, courseHoles) { return courseHoles === 18 || sss > 45 ? sss / 2 : sss; }
 function slope9(slope, courseHoles) { return courseHoles === 9 && slope < 78 ? slope * 2 : slope; }
-
-// Différentiel attendu sur 9 trous selon l'index (WHS 2024) : (Index × 1,04 + 2,4) / 2
-function expected9(index) { return index == null || isNaN(index) ? null : (index * 1.04 + 2.4) / 2; }
 
 // Handicap de jeu (coups reçus) — WHS : Index × Slope/113 + (SSS − Par)
 // 9 trous joués : demi-index ; si le SSS saisi est celui d'un 18 trous, on le divise par 2.
@@ -355,24 +353,39 @@ function playerRoundStats(round, rp) {
   else if (rp.sss == null || rp.slope == null) res.noDiff = 'no SSS/Slope';
   else if (holes.length === 18) res.diff = (113 / rp.slope) * (ags - rp.sss);
   else if (holes.length === 9) {
-    // 9 trous → équivalent 18 trous (WHS 2024) : différentiel des 9 trous joués + différentiel attendu sur 9 trous
-    if (rp.index == null) res.noDiff = '9 holes without index';
-    else {
-      res.diff9 = (113 / slope9(rp.slope, round.courseHoles)) * (ags - sss9(rp.sss, round.courseHoles));
-      res.diff = res.diff9 + expected9(rp.index);
-    }
+    // 9 trous → équivalent 18 trous, méthode de Fred (celle de ses moyennes annuelles) : score doublé,
+    // 113/Slope × (2 × SBA 9 trous − SSS 18 trous) = 2 × différentiel des 9 trous joués
+    res.diff9 = (113 / slope9(rp.slope, round.courseHoles)) * (ags - sss9(rp.sss, round.courseHoles));
+    res.diff = 2 * res.diff9;
   }
   return res;
 }
 
-// Index estimé (méthode WHS : meilleurs différentiels parmi les 20 derniers)
-function estimateIndex(diffs) {
-  const last = diffs.slice(-20), n = last.length;
-  if (n < 3) return null;
-  const [k, adj] = WHS_TABLE[n];
-  const best = last.slice().sort((a, b) => a - b).slice(0, k);
-  const v = best.reduce((a, b) => a + b, 0) / k + adj;
-  return Math.min(54, Math.round(v * 10) / 10);
+// Courbe « Diff avg » : moyennes annuelles des différentiels.
+// past = [{ y, v }] saisies sur la fiche du joueur (années avant l'app) ; rounds = [{ date, diff }] ; today = 'AAAA-MM-JJ'.
+// Une année : sa valeur saisie, sinon la moyenne de ses parties, placée sur la graduation de l'année.
+// L'année en cours sans valeur saisie : moyenne de ses parties, placée entre l'année précédente et la sienne, à la date de la dernière partie.
+function yearFrac(date) {
+  const y = Number(date.slice(0, 4)), t = Date.UTC(y, Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)));
+  return (t - Date.UTC(y, 0, 1)) / (Date.UTC(y + 1, 0, 1) - Date.UTC(y, 0, 1));
+}
+function diffSeries(past, rounds, today) {
+  const Y = Number(today.slice(0, 4)), by = {}, points = [];
+  rounds.forEach(r => { if (r.diff == null) return; const y = Number(r.date.slice(0, 4)); (by[y] = by[y] || []).push(r); });
+  const avg = l => l.reduce((a, r) => a + r.diff, 0) / l.length;
+  const own = {};
+  (past || []).forEach(p => { if (p && Number.isInteger(p.y) && typeof p.v === 'number' && !isNaN(p.v) && p.y <= Y) own[p.y] = p.v; });
+  const years = [...new Set(Object.keys(own).map(Number).concat(Object.keys(by).map(Number).filter(y => y < Y)))].sort((a, b) => a - b);
+  years.forEach(y => points.push(y in own ? { year: y, x: y, v: own[y], kind: 'past' } : { year: y, x: y, v: avg(by[y]), n: by[y].length, kind: 'year' }));
+  let current = null;
+  if (by[Y] && !(Y in own)) {
+    const l = by[Y], last = l.reduce((a, r) => r.date > a ? r.date : a, l[0].date);
+    current = { year: Y, x: Y - 1 + yearFrac(last), v: avg(l), n: l.length, kind: 'current' };
+    points.push(current);
+  }
+  const prev = points.filter(p => p.kind !== 'current').pop() || null;
+  // Diff avg : moyenne de l'année en cours ; avant sa première partie, celle de l'année précédente qui a une valeur
+  return { points, current, prev, avg: current ? current.v : prev ? prev.v : null, avgYear: current ? Y : prev ? prev.year : null, year: Y };
 }
 // === CALC-END
 // === XLSX-START (lecture d'un export Excel du tableau de Fred ; fonctions pures, testées hors navigateur)
@@ -797,12 +810,12 @@ function clubStats(shots) {
   shots.forEach(x => { if (x.pen) return; const k = x.c; if (!m.has(k)) m.set(k, { c: k, n: 0, q: [] }); const e = m.get(k); e.n++; if (x.q) e.q.push(x.q); });
   return [...m.values()].map(e => ({ c: e.c, n: e.n, avg: e.q.length ? sum(e.q) / e.q.length : null, perfect: e.q.length ? e.q.filter(v => v === 1).length / e.q.length : null }));
 }
-function clubTable(rows, title, sub, pid, year) {
+function clubTable(rows, title, sub, pid) {
   if (!rows.length) return '';
   const cells = e => `<span>${esc(e.c)}</span><span>${e.n}</span><span class="q${e.avg == null ? 0 : Math.round(e.avg)}">${e.avg == null ? '—' : f1(e.avg)}</span><span>${e.perfect == null ? '—' : Math.round(e.perfect * 100) + '%'}</span>`;
   return `<div class="card" style="gap:8px"><div class="between"><span style="font-size:16px;font-weight:700">${title}</span><span class="small">${sub}</span></div>
     <div class="clubt"><div class="r"><span class="h">Club</span><span class="h">Shots</span><span class="h">Avg rating</span><span class="h">Perfect</span></div>
-    ${rows.map(e => pid ? `<a class="r" href="#/club/${encodeURIComponent(e.c)}?p=${pid}${year ? '&y=' + year : ''}">${cells(e)}</a>` : `<div class="r">${cells(e)}</div>`).join('')}</div>
+    ${rows.map(e => pid ? `<a class="r" href="#/club/${encodeURIComponent(e.c)}?p=${pid}">${cells(e)}</a>` : `<div class="r">${cells(e)}</div>`).join('')}</div>
     <span class="small">Rating: 1 perfect · 2 good · 3 fair · 4 missed.${pid ? ' Tap a club for its details.' : ''}</span></div>`;
 }
 function draftHoles(d) {
@@ -862,14 +875,26 @@ function playerSummary(pid, f) {
   const c9 = list.filter(x => x.st.complete && x.st.total === 9);
   const avg = a => a.length ? sum(a.map(x => x.st.gross)) / a.length : null;
   const best18 = c18.slice().sort((a, b) => a.st.gross - b.st.gross)[0] || null;
-  const diffs = list.filter(x => x.rp.countsForIndex !== false).map(x => x.st.diff).filter(d => d != null);
+  const diffs = list.map(x => x.st.diff).filter(d => d != null);
   return {
     list, n: list.length,
     n18: list.filter(x => x.st.total === 18).length, n9: list.filter(x => x.st.total === 9).length,
     avg18: avg(c18), avg9: avg(c9), c18, c9, best18,
     last: list.length ? list[list.length - 1].r.date : null,
-    diffs, idx: estimateIndex(diffs)
+    diffs
   };
+}
+// Courbe et Diff avg d'un joueur : toutes ses parties, plus les moyennes passées de sa fiche
+function diffTrend(pid) {
+  const pl = P(pid);
+  return diffSeries(pl && pl.pastAvgs, roundsOf(pid).map(x => ({ date: x.r.date, diff: x.st.diff })), todayISO());
+}
+// Shots by club : les 10 dernières parties notées coup par coup (toutes années)
+const CLUB_ROUNDS = 10;
+function lastShotRounds(pid) { return roundsOf(pid).filter(({ rp }) => rp.shots && rp.shots.some(x => x && x.length)).slice(-CLUB_ROUNDS); }
+function diffAvgTile(t, cls) {
+  const sub = t.avg == null ? 'no differential yet' : t.current ? `${t.avgYear} · ${t.current.n} round${t.current.n > 1 ? 's' : ''}` : `${t.avgYear} average`;
+  return { v: t.avg == null ? '—' : f1(t.avg), sub };
 }
 
 /* ---------- interface : outils ---------- */
@@ -949,6 +974,7 @@ VIEWS.home = () => {
       ${recent.length ? recent.map(r => roundItem(r, 'all')).join('') : '<div class="empty">No rounds yet.</div>'}
     </div>
     ${DB.rounds.length && (days == null || days >= 7) ? `<a href="#/sauvegarde" class="banner"><span>${days == null ? 'No backup yet' : 'Last backup: ' + days + ' days ago'}</span><b>Back up</b></a>` : ''}
+    <span class="small appver">Golf Scorebook · version ${APP_VERSION}</span>
   </main>${tabs('home')}`;
 };
 // Nouveau design : chiffres du joueur 1, record personnel, classement des joueurs
@@ -961,7 +987,8 @@ function homeD2() {
   const b = s.best18;
   const record = b ? `<a href="#/carte/${b.r.id}" class="gold"><span class="k">Personal best</span><span class="v">${b.st.gross}</span>
       <span class="s">${esc(roundTitle(b.r))}</span><span class="s">${dShort(b.r.date)} ${b.r.date.slice(0, 4)}</span>${svg('trophy', 58)}</a>` : '';
-  return `${record}<div class="g3">${kv(s.avg18 == null ? '—' : Math.round(s.avg18), 'Average')}${kv(b ? b.st.gross : '—', 'Best')}${kv(s.idx == null ? '—' : f1(s.idx), 'Est. index')}</div>`;
+  const da = diffAvgTile(diffTrend(me.id));
+  return `${record}<div class="g3">${kv(s.avg18 == null ? '—' : Math.round(s.avg18), 'Average')}${kv(b ? b.st.gross : '—', 'Best')}${kv(da.v, 'Diff avg')}</div>`;
 }
 function roundItem(r, who) {
   const rps = who === 'all' ? r.players : r.players.filter(p => p.playerId === who);
@@ -992,7 +1019,7 @@ function newDraft(past, o = {}) {
   const ids = [DB.players[0] && DB.players[0].id].concat(o.playerIds || []).filter((v, i, a) => v && P(v) && a.indexOf(v) === i);
   const slots = ids.map(id => { const p = P(id); return { playerId: id, tee: colors.includes(p.tee) ? p.tee : colors[0], sex: p.sex || 'H', picking: false }; });
   return {
-    step: 'choose', date: todayISO(), golfId, courseId, mode: '18', format: 'brut', cfi: false,
+    step: 'choose', date: todayISO(), golfId, courseId, mode: '18', format: 'brut',
     slots: slots.length ? slots : [{ playerId: '', tee: 'Yellow', sex: 'H', picking: true }]
   };
 }
@@ -1072,11 +1099,6 @@ VIEWS.nouvelle = (rt) => {
       <span class="lbl">Players</span>
       ${slots}
       ${d.slots.length < 4 ? `<button type="button" class="addslot" data-a="slotAdd" aria-label="Add a player">+</button>` : '<span class="small">4 players maximum per round.</span>'}
-    </div>
-    <div class="card" style="gap:4px;padding:10px 14px">
-      <div class="between" style="min-height:44px"><span style="font-size:16px;font-weight:600">Counts for index</span>
-        <button type="button" class="switch${d.cfi ? ' on' : ''}" role="switch" aria-checked="${d.cfi}" aria-label="Counts for index" data-a="draftIndex"><span></span></button></div>
-      <span class="small">For every player of this round; can be changed per player on the scorecard.</span>
     </div>
   </main>
   <div class="foot"><div class="row" style="gap:10px">
@@ -1180,15 +1202,6 @@ VIEWS.carte = (rt) => {
       <span class="s">${st.hasHcp ? st.pts + ' pts Stbl' : 'gross only'}</span>
       ${st.diff != null ? `<span class="s">Diff. ${f1(st.diff)}${st.diff9 != null ? ' (18-hole eq.)' : ''}</span>` : ''}
     </div>`).join('');
-  const idxRows = stats.map(({ rp, st }, pi) => {
-    const on = rp.countsForIndex !== false;
-    return `<div class="between" style="min-height:48px;border-top:1px solid var(--line2)">
-      <span style="font-size:16px;font-weight:600">${esc(pName(rp))}</span>
-      ${st.diff != null
-        ? `<button type="button" class="switch${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(pName(rp))}: counts for index" data-a="toggleIndex" data-p="${pi}"><span></span></button>`
-        : `<span class="small" style="text-align:right">Does not count: ${st.noDiff}</span>`}
-    </div>`;
-  }).join('');
   const p0 = r.players[0];
   const fromHist = /^#\/historique/.test(ui.cardFrom || '');
   return `<main style="gap:12px">
@@ -1197,7 +1210,6 @@ VIEWS.carte = (rt) => {
     ${tables}
     <div class="legend"><span class="row" style="gap:4px"><span class="sw" style="border:2px solid var(--g);border-radius:6px"></span>under par</span><span class="row" style="gap:4px"><span class="sw" style="background:#FBE3D3"></span>double bogey or worse</span></div>
     <div style="display:grid;grid-template-columns:repeat(${n === 4 ? 2 : Math.min(n, 3)},minmax(0,1fr));gap:8px">${sums}</div>
-    <div class="card" style="gap:0;padding:10px 14px 4px"><span class="cap" style="padding-bottom:6px">Counts for index</span>${idxRows}</div>
     ${r.format === 'stbl' ? '<span class="small">Stableford round.</span>' : ''}
     ${r.players.filter(rp => rp.shots && rp.shots.some(x => x && x.length)).map(rp => clubTable(clubStats(rp.shots.flat()), 'Shots by club · ' + esc(pName(rp)), 'this round')).join('')}
     <div class="field"><label class="lbl" for="r-notes">Notes (conditions, lessons, 2nd ball…)</label><textarea id="r-notes" class="inp" rows="3" style="min-height:84px;padding-top:10px" data-c="roundNotes">${esc(r.notes || '')}</textarea></div>
@@ -1313,16 +1325,28 @@ VIEWS.joueurs = () => {
         ${clubsOf(p).map((c, i) => `<div class="clubrow"><input class="inp" aria-label="Club ${i + 1}" value="${esc(c.name)}" data-c="clubName" data-i="${i}"><input class="inp" aria-label="Target for club ${i + 1}" placeholder="Target" value="${esc(c.obj || '')}" data-c="clubObj" data-i="${i}"><button type="button" class="iconbtn" aria-label="Remove this club" data-a="clubDel" data-i="${i}">${svg('trash', 20)}</button></div>`).join('')}
         <button type="button" class="link" style="align-self:flex-start" data-a="clubAdd">+ Add a club</button>` : ''}
     </div>`}
+    ${isNew ? '' : pastAvgsCard(p)}
     ${isNew ? '<button type="button" class="btn" data-a="playerCreate">Save</button>' : `
     <div class="g4">
       <div class="tile c"><span class="v">${s.n}</span><span class="s">rounds</span></div>
       <div class="tile c"><span class="v">${s.best18 ? s.best18.st.gross : '—'}</span><span class="s">best 18 h.</span></div>
       <div class="tile c"><span class="v">${f0(s.avg18)}</span><span class="s">average 18 h.</span></div>
-      <div class="tile c"><span class="v">${f1(s.idx)}</span><span class="s">est. index</span></div>
+      <div class="tile c"><span class="v">${diffAvgTile(diffTrend(p.id)).v}</span><span class="s">diff avg</span></div>
     </div>
     <div class="between"><button type="button" class="link" data-a="playerStats">See statistics →</button><button type="button" class="link danger" data-a="playerDelete">${isMe ? 'Clear profile' : 'Delete'}</button></div>`}
   </main>${isNew ? '' : newRoundFoot(`data-player="${p.id}"`)}${tabs('players')}`;
 };
+
+// Moyennes annuelles des différentiels avant l'app : premiers points de la courbe des Stats
+function pastAvgsCard(p) {
+  const rows = (p.pastAvgs || []).map((x, i) => `<div class="pastrow">
+      <input class="inp" inputmode="numeric" aria-label="Year ${i + 1}" value="${x.y ?? ''}" data-c="pastYear" data-i="${i}">
+      <input class="inp" inputmode="decimal" aria-label="Diff average ${x.y ?? i + 1}" placeholder="Diff avg" value="${x.v == null ? '' : f1(x.v)}" data-c="pastVal" data-i="${i}">
+      <button type="button" class="iconbtn" aria-label="Remove ${x.y ?? 'this year'}" data-a="pastDel" data-i="${i}">${svg('trash', 20)}</button></div>`).join('');
+  return `<div class="card" style="gap:8px"><span style="font-size:16px;font-weight:600">Past yearly Diff averages</span>
+    <span class="small">Average Score Differential of each year before the app. The Stats graph starts with them; the other years are computed from the scorecards.</span>
+    ${rows}<button type="button" class="link" style="align-self:flex-start" data-a="pastAdd">+ Add a year</button></div>`;
+}
 
 /* ---------- Golfs et parcours ---------- */
 function starsHTML(action, value, attrs = '', size = 30) {
@@ -1477,35 +1501,24 @@ VIEWS['nouveau-parcours'] = (rt) => {
 VIEWS.stats = () => {
   if (!P(ui.statsWho)) ui.statsWho = DB.players[0] ? DB.players[0].id : null;
   if (!ui.statsWho) return `<main><h1>Statistics</h1><div class="empty">Add a player first.</div></main>${tabs('stats')}`;
-  // Stats par année (année en cours par défaut) ; l'index estimé reste calculé sur toutes les parties (méthode WHS)
+  // Average, Best et la répartition des trous : par année (année en cours par défaut).
+  // Diff avg et la courbe : toutes les années ; Shots by club : les 10 dernières parties notées coup par coup.
   const thisYear = String(new Date().getFullYear());
-  const all = playerSummary(ui.statsWho);
+  const all = playerSummary(ui.statsWho), trend = diffTrend(ui.statsWho), da = diffAvgTile(trend);
   const years = [...new Set(all.list.map(x => x.r.date.slice(0, 4)).concat(thisYear))].sort().reverse();
   if (!ui.statsYear || (ui.statsYear !== 'all' && !years.includes(ui.statsYear))) ui.statsYear = thisYear;
   const yr = ui.statsYear === 'all' ? null : ui.statsYear;
   const s = yr ? playerSummary(ui.statsWho, { year: yr }) : all;
   const head = `<div class="between"><h1>Statistics</h1>${playerSelect('s-who', ui.statsWho, 'statsWho', false, 'style="width:auto"')}</div>
     <select id="s-year" class="inp" aria-label="Year" data-c="statsYear">${years.map(y => opt(y, y, ui.statsYear)).join('')}${opt('all', 'All years', ui.statsYear)}</select>`;
-  if (!all.n) return `<main>${head}<div class="empty">No finished round yet for this player.</div></main>${tabs('stats')}`;
-  if (!s.n) return `<main>${head}<div class="empty">No round in ${yr} yet.</div>
-    <div class="g3"><div class="tile"><span class="l">Est. index</span><span class="v">${f1(all.idx)}</span><span class="s">all years</span></div></div></main>${tabs('stats')}`;
-  // courbe : différentiels si disponibles, sinon scores bruts 18 trous
-  const useDiff = s.diffs.length >= 2;
-  const series = useDiff ? s.diffs.slice(-10) : s.c18.map(x => x.st.gross).slice(-10);
-  let chart = '';
-  if (series.length >= 2) {
-    const W = 326, H = 120, lo = Math.floor(Math.min(...series) - 1), hi = Math.ceil(Math.max(...series) + 1);
-    const x = i => 24 + i * ((W - 34) / (series.length - 1)), y = v => 10 + (hi - v) * ((H - 20) / (hi - lo));
-    const pts = series.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
-    const mid = (hi + lo) / 2;
-    chart = `<div class="card" style="gap:6px">
-      <div class="between"><span style="font-size:16px;font-weight:700">${useDiff ? 'Differential per round' : 'Score per round (18 holes)'}</span><span class="small">lower = better</span></div>
-      <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Last ${series.length} values, from ${f1(series[0])} to ${f1(series[series.length - 1])}">
-        ${[hi, mid, lo].map(v => `<line x1="20" y1="${y(v)}" x2="${W}" y2="${y(v)}" stroke="#EEF1EC"></line><text x="0" y="${y(v) + 4}" font-size="11" fill="#4A5A50">${Math.round(v)}</text>`).join('')}
-        <polyline fill="none" stroke="#1F5E3B" stroke-width="2.5" stroke-linejoin="round" points="${pts}"></polyline>
-        <circle cx="${x(series.length - 1)}" cy="${y(series[series.length - 1])}" r="5" fill="#C4581C"></circle>
-      </svg></div>`;
-  }
+  const tile = `<div class="tile"><span class="l">Diff avg</span><span class="v">${da.v}</span><span class="s">${da.sub}</span></div>`;
+  const chart = diffChart(trend);
+  const shotRounds = lastShotRounds(ui.statsWho);
+  const clubs = clubTable(clubStats(shotRounds.flatMap(({ rp }) => rp.shots.flat())), 'Shots by club',
+    `last ${shotRounds.length} round${shotRounds.length > 1 ? 's' : ''}`, ui.statsWho);
+  const note = `<span class="small">Diff avg: average Score Differential of the current year, 113/Slope × (adjusted gross − SSS); a 9-hole round is doubled (2 × adjusted gross − 18-hole SSS). Years before the app come from the player page. For guidance only: the official index is the one from the federation.</span>`;
+  if (!all.n && !trend.points.length) return `<main>${head}<div class="empty">No finished round yet for this player.</div></main>${tabs('stats')}`;
+  if (!s.n) return `<main>${head}<div class="empty">No round in ${yr} yet.</div><div class="g3">${tile}</div>${chart}${clubs}${note}</main>${tabs('stats')}`;
   // répartition et moyennes par par
   const cat = [0, 0, 0, 0], byPar = { 3: [], 4: [], 5: [] };
   let puttSum = 0, puttN = 0;
@@ -1521,14 +1534,14 @@ VIEWS.stats = () => {
   return `<main>
     ${head}
     <div class="g3">
-      <div class="tile"><span class="l">Average</span><span class="v">${f0(s.avg18)}</span><span class="s">18 holes · ${s.c18.length} round${s.c18.length > 1 ? 's' : ''}</span></div>
+      <div class="tile"><span class="l">Average</span><span class="v">${f0(s.avg18)}</span><span class="s">18 holes · ${yr || 'all years'}</span></div>
       <div class="tile"><span class="l">Best</span><span class="v">${s.best18 ? s.best18.st.gross : '—'}</span><span class="s">${s.best18 ? dShort(s.best18.r.date) : '18 holes'}</span></div>
-      <div class="tile"><span class="l">Est. index</span><span class="v">${f1(all.idx)}</span><span class="s">${all.diffs.length} differential${all.diffs.length > 1 ? 's' : ''}${yr ? ', all years' : ''}</span></div>
+      ${tile}
     </div>
     ${chart}
-    ${clubTable(clubStats(s.list.flatMap(({ rp }) => rp.shots ? rp.shots.flat() : [])), 'Shots by club', (k => k + ' round' + (k > 1 ? 's' : '') + ' recorded shot by shot')(s.list.filter(({ rp }) => rp.shots && rp.shots.some(x => x && x.length)).length), ui.statsWho, yr)}
+    ${clubs}
     <div class="card">
-      <span style="font-size:16px;font-weight:700">Holes breakdown</span>
+      <div class="between"><span style="font-size:16px;font-weight:700">Holes breakdown</span><span class="small">${yr || 'all years'} · ${s.n} round${s.n > 1 ? 's' : ''}</span></div>
       <div class="dist">${cat.map((n, i) => n ? `<span style="width:${(n / tot * 100).toFixed(1)}%;background:${D[i][1]}"></span>` : '').join('')}</div>
       <div class="g2" style="gap:4px 12px">${cat.map((n, i) => `<span class="row" style="gap:6px;font-size:14px"><span class="sw" style="background:${D[i][1]}"></span>${D[i][0]} <b>${Math.round(n / tot * 100)}%</b></span>`).join('')}</div>
     </div>
@@ -1538,16 +1551,43 @@ VIEWS.stats = () => {
       <div class="tile c"><span class="l">Par 5</span><span class="v" style="font-size:24px">${avg(byPar[5])}</span></div>
       <div class="tile c"><span class="l">Putts/18</span><span class="v" style="font-size:24px">${puttN ? f0(puttSum / puttN * 18) : '—'}</span></div>
     </div>
-    <span class="small">Estimated index: WHS method (best differentials among the last 20 complete rounds with SSS/Slope, minimum 3). A 9-hole round counts as an 18-hole equivalent if the player had an index that day. Each round can be left out on its scorecard. For guidance only: the official index is the one from the federation.</span>
+    ${note}
   </main>${tabs('stats')}`;
 };
+// Courbe des moyennes annuelles : années passées en vert foncé, année en cours en vert clair jusqu'à la dernière partie
+function diffChart(t) {
+  const pts = t.points;
+  if (!pts.length) return '';
+  const vals = pts.map(p => p.v), max = Math.max(...vals), min = Math.min(...vals);
+  const step = max > 18 ? 9 : max > 12 ? 6 : max > 6 ? 3 : 2;
+  const top = Math.max(step, Math.ceil(max / step) * step), lo = Math.min(0, Math.floor(min / step) * step);
+  const x0 = Math.min(Math.floor(pts[0].x), t.year - 1), x1 = t.year;
+  const W = 326, H = 180, L = 30, R = 20, T = 10, B = 24;
+  const X = v => L + (v - x0) * ((W - L - R) / (x1 - x0)), Yp = v => T + (top - v) * ((H - T - B) / (top - lo));
+  const hist = pts.filter(p => p.kind !== 'current'), cur = t.current, prev = t.prev;
+  const ticks = []; for (let v = lo; v <= top + 1e-9; v += step) ticks.push(v);
+  const yearsAx = []; for (let y = x0; y <= x1; y++) yearsAx.push(y);
+  const ptsStr = l => l.map(p => `${X(p.x).toFixed(1)},${Yp(p.v).toFixed(1)}`).join(' ');
+  const label = pts.map(p => `${p.year}${p.kind === 'current' ? ' so far' : ''}: ${f1(p.v)}`).join(', ');
+  return `<div class="card" style="gap:6px">
+    <div class="between"><span style="font-size:16px;font-weight:700">Diff avg per year</span><span class="small">lower = better</span></div>
+    <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Yearly average differentials: ${esc(label)}">
+      ${ticks.map(v => `<line x1="${L}" y1="${Yp(v).toFixed(1)}" x2="${W - R}" y2="${Yp(v).toFixed(1)}" stroke="${v === 0 ? '#9AA59D' : '#EEF1EC'}"></line><text x="0" y="${(Yp(v) + 4).toFixed(1)}" font-size="11" fill="#4A5A50">${v}</text>`).join('')}
+      ${yearsAx.map(y => `<text x="${X(y).toFixed(1)}" y="${H - 6}" font-size="11" fill="#4A5A50" text-anchor="middle">${y}</text>`).join('')}
+      ${hist.length > 1 ? `<polyline class="hist" fill="none" stroke="#1F5E3B" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" points="${ptsStr(hist)}"></polyline>` : ''}
+      ${hist.map(p => `<circle cx="${X(p.x).toFixed(1)}" cy="${Yp(p.v).toFixed(1)}" r="2.5" fill="#1F5E3B"></circle>`).join('')}
+      ${cur && prev ? `<polyline class="cur" fill="none" stroke="#4FD1B0" stroke-width="3" stroke-linecap="round" points="${ptsStr([prev, cur])}"></polyline>` : ''}
+      ${cur ? `<circle class="now" cx="${X(cur.x).toFixed(1)}" cy="${Yp(cur.v).toFixed(1)}" r="6" fill="#fff" stroke="#4FD1B0" stroke-width="3"></circle>` : ''}
+    </svg>
+    <span class="small">${cur ? `${cur.year}: ${f1(cur.v)}, average of ${cur.n} round${cur.n > 1 ? 's' : ''} so far, updated with each scorecard.`
+      : prev && prev.year === t.year ? `${t.year}: ${f1(prev.v)}, entered on the player page. ${t.year + 1} starts with its first round.` : `No ${t.year} round with a differential yet.`}</span></div>`;
+}
 // Fiche d'un club pour un joueur : chiffres, répartition des notes, évolution, effet sur le trou
 VIEWS.club = rt => {
   const name = decodeURIComponent(rt.id || ''), pid = rt.params.get('p'), pl = P(pid);
   if (!pl) return notFound();
-  const yr = rt.params.get('y');
-  const s = playerSummary(pid, yr ? { year: yr } : null), used = [], byQ = { 1: [], 2: [], 3: [], 4: [] };
-  s.list.slice().sort((a, b) => a.r.date.localeCompare(b.r.date)).forEach(({ r, rp }) => {
+  const list = lastShotRounds(pid), used = [], byQ = { 1: [], 2: [], 3: [], 4: [] };
+  list.forEach(({ r, rp }) => {
     if (!rp.shots) return;
     const qs = [];
     let n = 0;
@@ -1559,13 +1599,13 @@ VIEWS.club = rt => {
     if (n) used.push({ r, n, qs });
   });
   const all = used.flatMap(u => u.qs), n = sum(used.map(u => u.n));
-  const back = `<div class="between"><a href="#/stats" class="link">← Stats</a><span class="small">${esc(pl.name)}${yr ? ' · ' + esc(yr) : ''}</span></div>`;
+  const back = `<div class="between"><a href="#/stats" class="link">← Stats</a><span class="small">${esc(pl.name)} · last ${list.length} round${list.length > 1 ? 's' : ''}</span></div>`;
   if (!n) return `<main>${back}<h1>${esc(name)}</h1><div class="empty">No shot recorded with this club.</div></main>${tabs('stats')}`;
   const obj = (clubsOf(pl).find(c => c.name === name) || {}).obj;
   const cnt = [1, 2, 3, 4].map(q => all.filter(v => v === q).length), tot = all.length || 1;
   const COL = { 1: '#1F7A4A', 2: '#5FA36F', 3: '#E3A93B', 4: '#D23F31' };
-  // évolution : note moyenne par partie (15 dernières parties notées) ; 1 en haut, car 1 = parfait
-  const series = used.filter(u => u.qs.length).slice(-15).map(u => ({ r: u.r, v: sum(u.qs) / u.qs.length }));
+  // évolution : note moyenne par partie (parmi les 10 dernières parties notées coup par coup) ; 1 en haut, car 1 = parfait
+  const series = used.filter(u => u.qs.length).map(u => ({ r: u.r, v: sum(u.qs) / u.qs.length }));
   let chart = '';
   if (series.length >= 2) {
     const W = 326, H = 120, x = i => 24 + i * ((W - 34) / (series.length - 1)), y = v => 10 + (v - 1) * ((H - 20) / 3);
@@ -1655,6 +1695,7 @@ VIEWS.sauvegarde = () => {
     ${undo && !undoInGh ? undoCard : ''}
     <button type="button" class="btn sec" data-a="importFile">Import my data</button>
     <button type="button" class="btn sec" data-a="ghRestore"${ghReady() ? '' : ' disabled'}>Restore from backup</button>
+    <span class="small appver">Golf Scorebook · version ${APP_VERSION}</span>
   </main>`;
 };
 function notFound() { return `<main><h1>Not found</h1><div class="empty">This item no longer exists.</div><a href="#/" class="btn">Home</a></main>`; }
@@ -1748,11 +1789,6 @@ A.addConfirm = () => {
   else { r.updatedAt = Date.now(); save(); }
   toast(P(s.playerId).name + ' added to the round'); render();
 };
-A.toggleIndex = el => {
-  const r = R(route().id), rp = r.players[num(el, 'p')];
-  rp.countsForIndex = rp.countsForIndex === false;
-  r.updatedAt = Date.now(); save(); schedulePush(); render();
-};
 A.startRound = () => {
   const d = ui.draft;
   const slots = d.slots.filter(s => P(s.playerId));
@@ -1768,12 +1804,10 @@ A.startRound = () => {
     mode, format: d.format, holes, players: slots.map(s => buildRoundPlayer(course, holes, s)),
     finished: true, past: true, createdAt: Date.now(), updatedAt: Date.now()
   };
-  r.players.forEach(rp => { rp.countsForIndex = !!d.cfi; });
   DB.rounds.push(r);
   ui.draft = null;
   save(); ui.edit = null; go('#/corriger/' + r.id);   // saisie manuelle : le tableau de la partie, sur une page
 };
-A.draftIndex = () => { ui.draft.cfi = !ui.draft.cfi; render(); };
 A.newManual = () => { ui.draft.step = 'manual'; render(); };
 A.roundsImport = () => document.getElementById('roundsFile').click();
 
@@ -1857,7 +1891,7 @@ function startImport(data, fileName, report) {
     if (!(k in groups)) groups[k] = linked ? R(linked).courseId : impGuessCourse(k, r.golf, r.holes[0] >= 10);
     if (!linked) r.players.forEach(p => { const n = p.name || 'Player'; if (!(n in names)) names[n] = impGuessPlayer(n); });
   });
-  ui.imp = { file: fileName, rounds: data.rounds, courses: groups, players: names, cfi: false, upd: {}, report: report || null };
+  ui.imp = { file: fileName, rounds: data.rounds, courses: groups, players: names, upd: {}, report: report || null };
   ui.draft = null;
   go('#/import');
 }
@@ -1953,11 +1987,6 @@ VIEWS.import = () => {
       <span class="small">The gross score of the spreadsheet is kept.</span></div>` : ''}
     ${courseRows ? `<div class="card" style="gap:10px"><span class="cap">Courses</span>${courseRows}</div>` : ''}
     ${playerRows ? `<div class="card" style="gap:10px"><span class="cap">Players</span>${playerRows}</div>` : ''}
-    ${rows.some(x => x.st === 'new' || x.st === 'todo') ? `<div class="card" style="gap:4px;padding:10px 14px">
-      <div class="between" style="min-height:44px"><span style="font-size:16px;font-weight:600">Counts for index</span>
-        <button type="button" class="switch${I.cfi ? ' on' : ''}" role="switch" aria-checked="${I.cfi}" aria-label="Counts for index" data-a="impIndex"><span></span></button></div>
-      <span class="small">For every imported round; can be changed per player on each scorecard.</span>
-    </div>` : ''}
     <div class="card" style="gap:0;padding:6px 14px"><span class="cap" style="padding:6px 0">Rounds</span>${list}</div>
   </main>
   <div class="foot"><button type="button" class="btn" data-a="impGo"${(n || u) && !todo ? '' : ' disabled'}>${todo ? 'Choose the courses and players'
@@ -1965,7 +1994,6 @@ VIEWS.import = () => {
 };
 CH.impCourse = el => { ui.imp.courses[el.dataset.k] = el.value; render(); };
 CH.impPlayer = el => { ui.imp.players[el.dataset.k] = el.value; render(); };
-A.impIndex = () => { ui.imp.cfi = !ui.imp.cfi; render(); };
 A.impUpd = el => { const i = num(el); ui.imp.upd[i] = !ui.imp.upd[i]; render(); };
 A.impCancel = () => { ui.imp = null; go('#/'); };
 A.impGo = () => {
@@ -1973,7 +2001,7 @@ A.impGo = () => {
   if (rows.some(x => x.st === 'todo')) return;
   const todo = rows.filter(x => x.st === 'new'), upd = rows.filter(x => x.st === 'changed' && I.upd[x.i]);
   // Carte modifiée dans le tableau : scores, putts, coups, pars et SSS/Slope de la carte remplacent ceux de la partie ;
-  // parcours, joueurs, notes et « Counts for index » restent ceux de l'app
+  // parcours, joueurs et notes restent ceux de l'app
   upd.forEach(({ r, round }) => {
     const snap = r._snap;
     snap.par.forEach((p, i) => { if (p != null && round.holes[i]) round.holes[i].par = p; });
@@ -2005,7 +2033,6 @@ A.impGo = () => {
       const sh = (p.shots || []).map(h => (h || []).map(x => x.club === 'Penalty' ? { c: 'Penalty', pen: true } : { c: String(x.club || 'Shot'), q: [1, 2, 3, 4].includes(x.rating) ? x.rating : null }));
       if (sh.some(h => h.length)) { rp.detail = true; rp.shots = holes.map((_, i) => sh[i] || []); }
       else { delete rp.detail; delete rp.shots; }
-      rp.countsForIndex = typeof p.countsForIndex === 'boolean' ? p.countsForIndex : I.cfi;
       return rp;
     });
     DB.rounds.push({
@@ -2142,6 +2169,27 @@ CH.pIndex = el => {
   el.value = p.index == null ? '' : f1(p.index); playerChanged();
 };
 CH.pSex = el => { playerTarget().sex = el.value; playerChanged(); };
+const sortPast = p => p.pastAvgs.sort((a, b) => a.y - b.y);
+A.pastAdd = () => {
+  const p = playerTarget(), l = p.pastAvgs = p.pastAvgs || [];
+  const y = l.length ? Math.min(...l.map(x => x.y)) - 1 : new Date().getFullYear() - 1;
+  l.push({ y, v: null }); sortPast(p); playerChanged(); render();
+};
+A.pastDel = el => { const p = playerTarget(); p.pastAvgs.splice(num(el), 1); playerChanged(); render(); };
+CH.pastYear = el => {
+  const p = playerTarget(), x = p.pastAvgs[num(el)], v = Number(el.value.trim());
+  if (!Number.isInteger(v) || v < 1950 || v > new Date().getFullYear()) toast('A year up to this one, e.g. 2022');
+  else if (p.pastAvgs.some(o => o !== x && o.y === v)) toast(v + ' is already in the list');
+  else { x.y = v; sortPast(p); playerChanged(); }
+  render();
+};
+CH.pastVal = el => {
+  const p = playerTarget(), x = p.pastAvgs[num(el)], v = parseNum(el.value);
+  if (el.value.trim() === '') x.v = null;
+  else if (v != null && v >= -10 && v <= 80) x.v = Math.round(v * 10) / 10;
+  else toast('A differential between -10 and 80');
+  el.value = x.v == null ? '' : f1(x.v); playerChanged();
+};
 CH.pTee = el => { playerTarget().tee = el.value; playerChanged(); };
 A.playerCreate = () => {
   const d = ui.playerDraft;
